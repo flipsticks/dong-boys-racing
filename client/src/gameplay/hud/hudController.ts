@@ -27,6 +27,8 @@ export interface HudCallbacks {
   onToggleShadows: (enabled: boolean) => void;
   onRespawn: () => void;
   onResetRace: () => void;
+  /** When true, show clean tuning preset names instead of sandbox placeholder car names. */
+  usePresetLabels?: boolean;
 }
 
 const YELLOW_LEMONADE_CAN_SVG = `<svg viewBox="0 0 32 32" width="1.15em" height="1.15em" style="vertical-align:-0.2em;display:inline-block" aria-hidden="true">
@@ -232,11 +234,19 @@ export class HudController {
       btn.type = "button";
       btn.className = "car-pill";
       btn.dataset.tuning = spec.tuningId;
+      const titleText = this.callbacks.usePresetLabels ? preset.label : spec.codeName;
+      const roleText = this.callbacks.usePresetLabels
+        ? spec.tuningId === "speed"
+          ? "HIGH VMAX"
+          : spec.tuningId === "acceleration"
+          ? "FAST LAUNCH"
+          : "TIGHT GRIP"
+        : preset.label;
       btn.innerHTML = `
         <div class="car-pill-head">
           <span class="car-swatch" style="background:${spec.bodyHex}; border-color:${spec.stripeHex}"></span>
-          <span class="car-name">[${idx + 1}] ${spec.codeName}</span>
-          <span class="car-role">${preset.label}</span>
+          <span class="car-name">[${idx + 1}] ${titleText}</span>
+          <span class="car-role">${roleText}</span>
         </div>
         <div class="car-bars">
           ${this.renderMiniStat("SPD", preset.bars.speed)}
@@ -249,7 +259,13 @@ export class HudController {
         this.audio.playUiClick();
         this.callbacks.onSelectCar(spec.tuningId);
         this.syncCarButtons(spec.tuningId);
-        this.showBanner(`${spec.codeName.toUpperCase()} — ${preset.label.toUpperCase()}`, spec.bodyHex, 1.5);
+        this.showBanner(
+          this.callbacks.usePresetLabels
+            ? `TUNING: ${preset.label.toUpperCase()}`
+            : `${spec.codeName.toUpperCase()} — ${preset.label.toUpperCase()}`,
+          spec.bodyHex,
+          1.5
+        );
         btn.blur();
       });
       container.appendChild(btn);

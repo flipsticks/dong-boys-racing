@@ -49,9 +49,13 @@ export class RaceSimulation {
 
   private rouletteCycleIndex = 0;
 
-  constructor(initialPlayerTuning: DemoTuningId = "speed", world?: ProvingGroundData) {
+  constructor(
+    initialPlayerTuning: DemoTuningId = "speed",
+    world?: ProvingGroundData,
+    paramOverrides?: Partial<PhysicsParams>
+  ) {
     this.world = world ?? createProvingGround();
-    this.params = { ...DEFAULT_PHYSICS_PARAMS };
+    this.params = { ...DEFAULT_PHYSICS_PARAMS, ...(paramOverrides ?? {}) };
     this.reset(initialPlayerTuning);
   }
 
@@ -187,6 +191,7 @@ export class RaceSimulation {
         surfaceLabel: "PAVED",
         roadGrip: 1.0,
         effectiveGrip: 1.0,
+        offTrackSec: 0,
 
         lap: 1,
         checkpoint: 0,
@@ -277,6 +282,7 @@ export class RaceSimulation {
     p.drifting = false;
     p.driftTier = 0;
     p.driftChargeSec = 0;
+    p.offTrackSec = 0;
   }
 
   /** Warp player to 1st or 4th place relative to the pack for quick comeback testing. */
@@ -357,8 +363,9 @@ export class RaceSimulation {
           p.boostSource = "mini_turbo";
           const fx = -Math.sin(p.yaw);
           const fz = -Math.cos(p.yaw);
-          p.vx = fx * 22;
-          p.vz = fz * 22;
+          const launchSpeed = this.params.baseTopSpeed * 0.72;
+          p.vx = fx * launchSpeed;
+          p.vz = fz * launchSpeed;
           this.events.push({ type: "rocket_start", carId: p.id });
         }
       }
@@ -406,6 +413,7 @@ export class RaceSimulation {
         car.drifting = false;
         car.driftTier = 0;
         car.driftChargeSec = 0;
+        car.offTrackSec = 0;
       }
 
       // Tick power-up roulette animation
@@ -448,8 +456,8 @@ export class RaceSimulation {
   }
 
   private stepItemPads(dt: number): void {
-    // Generous pickup radius (+1.9m) so clipping the edge of an Esky at high speed reliably grabs it!
-    const pickupRadius = this.params.carRadius + 1.9;
+    // Generous pickup radius scaled with entityScale so clipping an Esky reliably grabs it!
+    const pickupRadius = this.params.carRadius + 1.9 * this.params.entityScale;
     const pickupRadiusSq = pickupRadius * pickupRadius;
 
     for (const pad of this.itemPads) {

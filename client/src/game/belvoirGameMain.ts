@@ -12,7 +12,7 @@ import {
 } from "../models";
 import { RetroAudioManager } from "../gameplay/audio";
 import { HudController, type PressedKeysState } from "../gameplay/hud";
-import { RaceSimulation, type DemoTuningId, type DriverInput } from "../gameplay/sim";
+import { RaceSimulation, type DemoTuningId, type DriverInput, type PhysicsParams } from "../gameplay/sim";
 import {
   ChaseCameraController,
   HazardVisualManager,
@@ -23,6 +23,24 @@ import {
   type GameplayCarRig,
 } from "../gameplay/view";
 import { createBelvoirPlayableWorld } from "./belvoirWorld";
+
+const RC_CAR_SCALE = 0.25;
+
+/** RC-proportioned physics for 0.25x cars racing on 1:1 meter Belvoir Park (~26-32s laps). */
+const RC_PHYSICS_PARAMS: Partial<PhysicsParams> = {
+  entityScale: RC_CAR_SCALE,
+  carRadius: 0.38,
+  baseTopSpeed: 16.5,
+  baseAcceleration: 13.5,
+  brakeDeceleration: 24,
+  maxReverseSpeed: 6.5,
+  coastDeceleration: 5.5,
+  baseSteerRate: 2.65,
+  lateralGrip: 11.0,
+  hopImpulse: 1.9,
+  gravity: 16.5,
+  hudKmhScale: 5.4,
+};
 
 function buildModelById(carId: BuiltInCarId, colorId?: CarColorId): CarRig {
   switch (carId) {
@@ -47,8 +65,9 @@ const AI_CAR_MODELS: readonly BuiltInCarId[] = ["subaru_xv", "commodore_2006", "
 
 /**
  * Integrated Playable Example Run (`client/index.html`):
- * Real Belvoir Park Playground map + cleared rough track + all 7 real low-poly
- * cars + 60 Hz gameplay physics, 120 FPS render smoothing, Aussie power-ups & audio!
+ * 0.25x RC-scaled real low-poly cars racing on 1:1 Belvoir Park Playground
+ * with packed paved track strip, red-and-white kerbs, witch's hats, mild
+ * delayed thick-grass slowdown, Aussie power-ups, HUD & retro audio!
  */
 function bootBelvoirGame(): void {
   const mountEl = document.getElementById("viewport")!;
@@ -70,21 +89,22 @@ function bootBelvoirGame(): void {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color("#CBE4F6");
-  scene.fog = new THREE.Fog("#D8E7C8", 130, 340);
+  scene.fog = new THREE.Fog("#D8E7C8", 120, 320);
 
-  const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.2, 480);
+  // Tight near plane (0.05m) so low RC chase camera never clips kerbs or road surface
+  const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.05, 450);
 
   const hemiLight = new THREE.HemisphereLight("#EBF5FF", "#8FA85A", 0.95);
   scene.add(hemiLight);
 
   const keyLight = new THREE.DirectionalLight("#FFF7E0", 1.35);
-  keyLight.position.set(45, 72, 38);
+  keyLight.position.set(22, 36, 18);
   keyLight.castShadow = true;
   keyLight.shadow.mapSize.width = GAME_CONFIG.PERF_BUDGET.SHADOW_MAP_SIZE;
   keyLight.shadow.mapSize.height = GAME_CONFIG.PERF_BUDGET.SHADOW_MAP_SIZE;
-  keyLight.shadow.camera.near = 10;
-  keyLight.shadow.camera.far = 220;
-  const shadowHalf = 52;
+  keyLight.shadow.camera.near = 4;
+  keyLight.shadow.camera.far = 115;
+  const shadowHalf = 20;
   keyLight.shadow.camera.left = -shadowHalf;
   keyLight.shadow.camera.right = shadowHalf;
   keyLight.shadow.camera.top = shadowHalf;
@@ -93,26 +113,26 @@ function bootBelvoirGame(): void {
   scene.add(keyLight);
   scene.add(keyLight.target);
 
-  // 1. Real Belvoir Park World + Rough Track Overlay
+  // 1. Real Belvoir Park World + Packed RC Track Strip, Kerbs & Witch's Hats
   const belvoir = createBelvoirPlayableWorld();
   scene.add(belvoir.builtMap.root);
   scene.add(belvoir.overlayGroup);
 
-  // 2. Gameplay Simulation wired directly to Belvoir Park
-  const sim = new RaceSimulation("speed", belvoir.worldData);
+  // 2. Gameplay Simulation wired directly to Belvoir Park at 0.25x RC scale
+  const sim = new RaceSimulation("speed", belvoir.worldData, RC_PHYSICS_PARAMS);
   const audio = new RetroAudioManager();
-  const chaseCam = new ChaseCameraController();
+  const chaseCam = new ChaseCameraController(0.30);
 
-  const hazardVisuals = new HazardVisualManager();
+  const hazardVisuals = new HazardVisualManager(0.34);
   scene.add(hazardVisuals.group);
 
-  const particles = new ParticlePool();
+  const particles = new ParticlePool(0.28);
   scene.add(particles.mesh);
 
-  const skidmarks = new SkidmarkPool();
+  const skidmarks = new SkidmarkPool(0.28);
   scene.add(skidmarks.mesh);
 
-  // 3. Real Low-Poly Car Models (all 7 cars selectable for player, 3 rivals on grid)
+  // 3. Real Low-Poly Car Models scaled to 0.25x RC size
   let playerCarId: BuiltInCarId = "mx5_nd";
   const carRigs = new Map<string, { rig: GameplayCarRig; modelId: BuiltInCarId }>();
 
@@ -129,6 +149,7 @@ function bootBelvoirGame(): void {
       const def = getCarById(targetModelId);
       const realModel = buildModelById(targetModelId, def.defaultColorId);
       const rig = wrapModelAsGameplayCarRig(car.archetype, realModel, def.canonicalLength);
+      rig.root.scale.setScalar(RC_CAR_SCALE);
       scene.add(rig.root);
       carRigs.set(car.id, { rig, modelId: targetModelId });
     });
@@ -136,7 +157,7 @@ function bootBelvoirGame(): void {
   syncCarRigs();
   chaseCam.reset(sim.player);
 
-  // 4. Optional 7-Car Model Selector dropdown (top-left pill in index.html)
+  // 4. 7-Car Model Selector dropdown
   const modelSelect = document.getElementById("belvoir-car-model") as HTMLSelectElement | null;
   if (modelSelect) {
     modelSelect.innerHTML = "";
@@ -155,8 +176,9 @@ function bootBelvoirGame(): void {
     });
   }
 
-  // 5. Full Gameplay HUD & Live Tuner
+  // 5. Full Gameplay HUD & Live Tuner (with clean Top Speed / Acceleration / Handling labels)
   const hud = new HudController(sim, audio, {
+    usePresetLabels: true,
     onSelectCar: (tuningId: DemoTuningId) => {
       sim.setPlayerTuning(tuningId);
       syncCarRigs();
@@ -362,7 +384,7 @@ function bootBelvoirGame(): void {
       if (pad.available) {
         crate.rotation.y = totalTimeSec * 2.0 + pad.x * 0.1;
         crate.rotation.x = Math.sin(totalTimeSec * 2.6 + pad.z) * 0.18;
-        crate.position.y = pad.y + 0.5 + Math.sin(totalTimeSec * 3.4 + pad.x) * 0.24;
+        crate.position.y = pad.y + 0.42 + Math.sin(totalTimeSec * 3.4 + pad.x) * 0.08;
       }
     }
 
@@ -372,7 +394,7 @@ function bootBelvoirGame(): void {
     const interpPlayerZ = sim.player.prevZ + (sim.player.z - sim.player.prevZ) * alpha;
     const snapX = Math.round(interpPlayerX / SHADOW_TEXEL_SIZE) * SHADOW_TEXEL_SIZE;
     const snapZ = Math.round(interpPlayerZ / SHADOW_TEXEL_SIZE) * SHADOW_TEXEL_SIZE;
-    keyLight.position.set(snapX + 42, 68, snapZ + 36);
+    keyLight.position.set(snapX + 20, 34, snapZ + 18);
     keyLight.target.position.set(snapX, 0, snapZ);
     keyLight.target.updateMatrixWorld();
 
@@ -382,7 +404,7 @@ function bootBelvoirGame(): void {
     renderer.render(scene, camera);
   }
 
-  hud.showBanner("BELVOIR PARK • WASD + SPACE DRIFT + ENTER ITEM", "#F59E0B", 2.8);
+  hud.showBanner("BELVOIR PARK RC • STAY INSIDE THE WITCH'S HATS!", "#F59E0B", 2.8);
   requestAnimationFrame(frame);
 }
 

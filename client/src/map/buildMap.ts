@@ -717,7 +717,23 @@ export function buildBelvoirParkMap(options?: MapBuildOptions): BuiltMap {
   const placedProps = buildPlacedProps();
   const buckets = new Map<PropId, { matrices: THREE.Matrix4[]; tints: Array<number | undefined> }>();
 
+  const noShadowProps = new Set<PropId>(["flower_daisy", "flower_marigold", "grass_tuft", "stepping_stone"]);
+  const groundDecorClearSet = new Set<PropId>(["flower_daisy", "flower_marigold", "grass_tuft"]);
+  const isNearTrackCenter = (wx: number, wz: number, margin: number): boolean => {
+    const m2 = margin * margin;
+    for (let i = 0; i < track.waypoints.length; i++) {
+      const w = track.waypoints[i];
+      const dx = wx - w.x;
+      const dz = wz - w.z;
+      if (dx * dx + dz * dz <= m2) return true;
+    }
+    return false;
+  };
+
   for (const p of placedProps) {
+    if (showRaceLine && groundDecorClearSet.has(p.propId) && isNearTrackCenter(p.x * ws, p.z * ws, 3.25 * ws)) {
+      continue;
+    }
     let bucket = buckets.get(p.propId);
     if (!bucket) {
       bucket = { matrices: [], tints: [] };
@@ -732,7 +748,6 @@ export function buildBelvoirParkMap(options?: MapBuildOptions): BuiltMap {
     bucket.tints.push(p.tintHex);
   }
 
-  const noShadowProps = new Set<PropId>(["flower_daisy", "flower_marigold", "grass_tuft", "stepping_stone"]);
   for (const [propId, bucket] of buckets.entries()) {
     addInstancedGroup(propId, bucket.matrices, bucket.tints, !noShadowProps.has(propId));
   }

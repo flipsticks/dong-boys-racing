@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { ItemPadDef, StartSlotDef, SurfaceType, TrackDefinition, TrackWaypoint } from "@dbr/shared";
 import { buildBelvoirParkMap, type BuiltMap } from "../map";
 import type { ProvingGroundData } from "../gameplay/sim/provingGround";
 import {
@@ -14,18 +15,155 @@ export interface BelvoirPlayableWorld {
   dispose(): void;
 }
 
+/** Half-width (m) of the packed RC racing strip inside the red-and-white kerbs & witch's hats. */
+export const RC_TRACK_HALF_WIDTH = 2.65;
+const KERB_WIDTH = 0.34;
+const KERB_HEIGHT = 0.075;
+const CONE_OFFSET = RC_TRACK_HALF_WIDTH + KERB_WIDTH + 0.08;
+
+/** Distance from point (px, pz) to closed waypoint loop centerline. */
+function distanceToTrackCenterline(px: number, pz: number, waypoints: readonly TrackWaypoint[]): number {
+  const n = waypoints.length;
+  let minDistSq = Infinity;
+  for (let i = 0; i < n; i++) {
+    const a = waypoints[i];
+    const b = waypoints[(i + 1) % n];
+    const abx = b.x - a.x;
+    const abz = b.z - a.z;
+    const lenSq = abx * abx + abz * abz || 1e-6;
+    const t = Math.max(0, Math.min(1, ((px - a.x) * abx + (pz - a.z) * abz) / lenSq));
+    const cx = a.x + abx * t;
+    const cz = a.z + abz * t;
+    const dx = px - cx;
+    const dz = pz - cz;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < minDistSq) minDistSq = d2;
+  }
+  return Math.sqrt(minDistSq);
+}
+
+function createCheckeredBannerTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 64;
+  const ctx = canvas.getContext("2d")!;
+  const sq = 16;
+  for (let y = 0; y < canvas.height; y += sq) {
+    for (let x = 0; x < canvas.width; x += sq) {
+      const dark = ((x / sq) + (y / sq)) % 2 === 0;
+      ctx.fillStyle = dark ? "#18202B" : "#F8FAFC";
+      ctx.fillRect(x, y, sq, sq);
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Creates an RC-scaled low-poly orange witch's hat (traffic cone) with square base + white band. */
+function createWitchHatConeTemplate(): {
+  baseGeo: THREE.BufferGeometry;
+  coneGeo: THREE.BufferGeometry;
+  bandGeo: THREE.BufferGeometry;
+} {
+  const baseGeo = new THREE.BoxGeometry(0.28, 0.04, 0.28);
+  baseGeo.translate(0, 0.02, 0);
+
+  const coneGeo = new THREE.ConeGeometry(0.125, 0.36, 7);
+  coneGeo.translate(0, 0.20, 0);
+
+  const bandGeo = new THREE.CylinderGeometry(0.062, 0.088, 0.08, 7, 1, true);
+  bandGeo.translate(0, 0.22, 0);
+
+  return { baseGeo, coneGeo, bandGeo };
+}
+
 /**
- * Builds the real Belvoir Park Playground 3D scene, adapts its spatial queries
- * to `ProvingGroundData` for `RaceSimulation`, and overlays a clear rough-track
- * visual ribbon (subtle chalk edges, outer guide cones, start/finish arch, and
- * floating Aussie Esky '?' item crates) so drivers can easily read the cleared
- * loop through the park.
+ * Builds the real Belvoir Park Playground 3D scene for 0.25x RC car racing:
+ *  - Smooth packed/paved track strip inside the witch's hats (100% fast/normal speed)
+ *  - Low 3D red-and-white racing kerbs hugging both edges of the road
+ *  - RC-scaled orange witch's hats outside the kerbs
+ *  - RC-scaled checkered Start/Finish gantry & tight RC starting grid
+ *  - RC-scaled floating Aussie Esky '?' item crates
+ *  - Outside the witch's hats returns grass/park surface so off-track triggers the mild delayed slowdown
  */
 export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
   const builtMap = buildBelvoirParkMap({ showRaceLine: true });
-  const { track } = builtMap;
-  const waypoints = track.waypoints;
-  const n = waypoints.length;
+  const baseTrack = builtMap.track;
+  const n = baseTrack.waypoints.length;
+
+  // Update waypoint halfWidth to match the RC packed road inside the witch's hats
+  const waypoints: TrackWaypoint[] = baseTrack.waypoints.map((w) => ({
+    ...w,
+    halfWidth: RC_TRACK_HALF_WIDTH,
+    surface: "path_paved",
+  }));
+
+  // Compute smooth right-normal at every waypoint
+  const normals: Array<{ rx: number; rz: number; fx: number; fz: number }> = [];
+  for (let i = 0; i < n; i++) {
+    const prev = waypoints[(i - 1 + n) % n];
+    const next = waypoints[(i + 1) % n];
+    const fx = next.x - prev.x;
+    const fz = next.z - prev.z;
+    const len = Math.hypot(fx, fz) || 1;
+    normals.push({
+      fx: fx / len,
+      fz: fz / len,
+      rx: -fz / len,
+      rz: fx / len,
+    });
+  }
+
+  // Build tight RC-scaled 8-car staggered starting grid behind Checkpoint 0
+  const cp0 = baseTrack.checkpoints[0];
+  const startSlots: StartSlotDef[] = [];
+  if (cp0) {
+    const fwd = cp0.forward;
+    const right = { x: -fwd.z, z: fwd.x };
+    const startYaw = Math.atan2(-fwd.x, -fwd.z);
+    for (let slot = 0; slot < 8; slot++) {
+      const row = Math.floor(slot / 2);
+      const side = slot % 2 === 0 ? -1 : 1;
+      const backDist = 1.65 + row * 1.55;
+      const latOffset = side * 0.68;
+      const sx = cp0.center.x - fwd.x * backDist + right.x * latOffset;
+      const sz = cp0.center.z - fwd.z * backDist + right.z * latOffset;
+      const sy = builtMap.getGroundHeightAt(sx, sz) + 0.055;
+      startSlots.push({
+        slotIndex: slot,
+        position: { x: Number(sx.toFixed(3)), y: Number(sy.toFixed(3)), z: Number(sz.toFixed(3)) },
+        yaw: Number(startYaw.toFixed(5)),
+      });
+    }
+  }
+
+  // Build RC-spaced item pad rows cleanly inside the 5.3m paved road strip
+  const itemPads: ItemPadDef[] = [];
+  const rowIndices = [28, 56, 86, 114, 142, 170, 194];
+  rowIndices.forEach((wpIdx, rowIdx) => {
+    const curr = waypoints[wpIdx % n];
+    const norm = normals[wpIdx % n];
+    const cols = 4;
+    for (let c = 0; c < cols; c++) {
+      const offset = (c - (cols - 1) / 2) * 1.15;
+      const px = curr.x + norm.rx * offset;
+      const pz = curr.z + norm.rz * offset;
+      const py = builtMap.getGroundHeightAt(px, pz) + 0.055;
+      itemPads.push({
+        id: `rc_pad_r${rowIdx}_c${c}`,
+        position: { x: Number(px.toFixed(3)), y: Number(py.toFixed(3)), z: Number(pz.toFixed(3)) },
+        respawnSec: 6.0,
+      });
+    }
+  });
+
+  const track: TrackDefinition = {
+    ...baseTrack,
+    waypoints,
+    startSlots: startSlots.length > 0 ? startSlots : baseTrack.startSlots,
+    itemPads,
+  };
 
   function getClosestWaypointIndex(x: number, z: number): number {
     let bestIdx = 0;
@@ -43,140 +181,327 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
     return bestIdx;
   }
 
+  // Pre-rasterize track-ribbon distance onto a 0.5m grid for O(1) runtime surface checks!
+  const gridMinX = Math.floor(track.bounds.minX) - 4;
+  const gridMaxX = Math.ceil(track.bounds.maxX) + 4;
+  const gridMinZ = Math.floor(track.bounds.minZ) - 4;
+  const gridMaxZ = Math.ceil(track.bounds.maxZ) + 4;
+  const gridStep = 0.5;
+  const gridCols = Math.floor((gridMaxX - gridMinX) / gridStep) + 1;
+  const gridRows = Math.floor((gridMaxZ - gridMinZ) / gridStep) + 1;
+  const insideTrackGrid = new Uint8Array(gridCols * gridRows);
+  const insideThreshold = RC_TRACK_HALF_WIDTH + KERB_WIDTH * 0.75;
+
+  for (let rz = 0; rz < gridRows; rz++) {
+    const z = gridMinZ + rz * gridStep;
+    for (let cx = 0; cx < gridCols; cx++) {
+      const x = gridMinX + cx * gridStep;
+      if (distanceToTrackCenterline(x, z, waypoints) <= insideThreshold) {
+        insideTrackGrid[rz * gridCols + cx] = 1;
+      }
+    }
+  }
+
+  function isInsideWitchHats(x: number, z: number): boolean {
+    const cx = Math.round((x - gridMinX) / gridStep);
+    const cz = Math.round((z - gridMinZ) / gridStep);
+    if (cx >= 0 && cx < gridCols && cz >= 0 && cz < gridRows) {
+      return insideTrackGrid[cz * gridCols + cx] === 1;
+    }
+    return distanceToTrackCenterline(x, z, waypoints) <= insideThreshold;
+  }
+
   const worldData: ProvingGroundData = {
     track,
     patches: [],
     arenaHalfWidth: Math.max(Math.abs(track.bounds.minX), Math.abs(track.bounds.maxX)),
     arenaHalfDepth: Math.max(Math.abs(track.bounds.minZ), Math.abs(track.bounds.maxZ)),
-    getSurfaceAt(x: number, z: number) {
-      return builtMap.getSurfaceAt(x, z);
+    getSurfaceAt(x: number, z: number): SurfaceType {
+      const baseSurf = builtMap.getSurfaceAt(x, z);
+      if (baseSurf === "water_oob") return "water_oob";
+      // Everything inside the witch's hats & kerbs is fast, clean paved RC surface!
+      if (isInsideWitchHats(x, z)) return "path_paved";
+      // Outside the witch's hats: thick grass slowdown (preserve sand if in playground pit)
+      if (baseSurf === "sand_playground") return "sand_playground";
+      return "grass";
     },
-    getHeightAt(x: number, z: number) {
-      return builtMap.getGroundHeightAt(x, z);
+    getHeightAt(x: number, z: number): number {
+      const baseY = builtMap.getGroundHeightAt(x, z);
+      return isInsideWitchHats(x, z) ? baseY + 0.055 : baseY;
     },
     getNearestRespawn(x: number, z: number) {
       const r = builtMap.getNearestRespawn(x, z);
       return {
-        position: { x: r.x, y: r.y, z: r.z },
+        position: { x: r.x, y: r.y + 0.055, z: r.z },
         yaw: r.yaw,
       };
     },
     getClosestWaypointIndex,
   };
 
-  // ── Rough Track Visual Overlay ────────────────────────────────────────────
+  // ── Visual Overlay: Packed Paved Ribbon + Red/White Kerbs + RC Cones ─────
   const overlayGroup = new THREE.Group();
-  overlayGroup.name = "belvoir_rough_track_overlay";
+  overlayGroup.name = "belvoir_rc_track_overlay";
   const disposables: Array<{ dispose(): void }> = [];
 
-  // 1. Subtle painted chalk edge lines along the cleared rough-track corridor (±3.4m)
-  const guideHalfWidth = 3.4;
-  for (const side of [-1, 1] as const) {
-    const linePts: THREE.Vector3[] = [];
+  // 1. Continuous Packed Paved Track Strip Mesh (±RC_TRACK_HALF_WIDTH)
+  {
+    const roadPositions: number[] = [];
+    const roadIndices: number[] = [];
+    const subCols = 4; // 5 cross-section vertices for smooth terrain conformity
+    const stride = subCols + 1;
+
     for (let i = 0; i <= n; i++) {
-      const prev = waypoints[(i - 1 + n) % n];
-      const curr = waypoints[i % n];
-      const next = waypoints[(i + 1) % n];
-      const fx = next.x - prev.x;
-      const fz = next.z - prev.z;
-      const len = Math.hypot(fx, fz) || 1;
-      const rx = -fz / len;
-      const rz = fx / len;
-      const px = curr.x + rx * guideHalfWidth * side;
-      const pz = curr.z + rz * guideHalfWidth * side;
-      const py = builtMap.getGroundHeightAt(px, pz) + 0.14;
-      linePts.push(new THREE.Vector3(px, py, pz));
+      const idx = i % n;
+      const curr = waypoints[idx];
+      const norm = normals[idx];
+      for (let c = 0; c <= subCols; c++) {
+        const u = (c / subCols) * 2 - 1; // -1..+1
+        const px = curr.x + norm.rx * (RC_TRACK_HALF_WIDTH * u);
+        const pz = curr.z + norm.rz * (RC_TRACK_HALF_WIDTH * u);
+        const py = builtMap.getGroundHeightAt(px, pz) + 0.055;
+        roadPositions.push(px, py, pz);
+      }
     }
-    const geo = new THREE.BufferGeometry().setFromPoints(linePts);
-    const mat = new THREE.LineDashedMaterial({
-      color: side === -1 ? "#FFFDF5" : "#FFE066",
-      dashSize: 2.2,
-      gapSize: 1.4,
-      transparent: true,
-      opacity: 0.72,
+
+    for (let i = 0; i < n; i++) {
+      const rowA = i * stride;
+      const rowB = (i + 1) * stride;
+      for (let c = 0; c < subCols; c++) {
+        const a0 = rowA + c;
+        const a1 = rowA + c + 1;
+        const b0 = rowB + c;
+        const b1 = rowB + c + 1;
+        roadIndices.push(a0, a1, b0, a1, b1, b0);
+      }
+    }
+
+    const roadGeo = new THREE.BufferGeometry();
+    roadGeo.setAttribute("position", new THREE.Float32BufferAttribute(roadPositions, 3));
+    roadGeo.setIndex(roadIndices);
+    roadGeo.computeVertexNormals();
+
+    const roadMat = new THREE.MeshStandardMaterial({
+      color: "#525B66",
+      flatShading: true,
+      roughness: 0.9,
+      metalness: 0.02,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     });
-    const line = new THREE.Line(geo, mat);
-    line.computeLineDistances();
-    overlayGroup.add(line);
-    disposables.push(geo, mat);
+    const roadMesh = new THREE.Mesh(roadGeo, roadMat);
+    roadMesh.name = "rc_packed_track_surface";
+    roadMesh.receiveShadow = true;
+    overlayGroup.add(roadMesh);
+    disposables.push(roadGeo, roadMat);
   }
 
-  // 2. Low-poly orange/white guide cones on the outer edges (outside the clear path!)
-  const coneGeo = new THREE.ConeGeometry(0.26, 0.72, 6);
-  coneGeo.translate(0, 0.36, 0);
-  const coneMat = new THREE.MeshStandardMaterial({
-    color: "#F97316",
-    flatShading: true,
-    roughness: 0.65,
-  });
-  const conePositions: Array<[number, number, number]> = [];
-  const coneStride = 7;
-  for (let i = 0; i < n; i += coneStride) {
-    const prev = waypoints[(i - 1 + n) % n];
-    const curr = waypoints[i];
-    const next = waypoints[(i + 1) % n];
-    const fx = next.x - prev.x;
-    const fz = next.z - prev.z;
-    const len = Math.hypot(fx, fz) || 1;
-    const rx = -fz / len;
-    const rz = fx / len;
+  // 2. Crisp White Shoulder Lines + Subtle Center Dashed Line
+  {
     for (const side of [-1, 1] as const) {
-      const cx = curr.x + rx * (guideHalfWidth + 0.45) * side;
-      const cz = curr.z + rz * (guideHalfWidth + 0.45) * side;
-      if (builtMap.getSurfaceAt(cx, cz) === "water_oob") continue;
-      const cy = builtMap.getGroundHeightAt(cx, cz);
-      conePositions.push([cx, cy, cz]);
+      const pts: THREE.Vector3[] = [];
+      for (let i = 0; i <= n; i++) {
+        const idx = i % n;
+        const curr = waypoints[idx];
+        const norm = normals[idx];
+        const px = curr.x + norm.rx * (RC_TRACK_HALF_WIDTH - 0.14) * side;
+        const pz = curr.z + norm.rz * (RC_TRACK_HALF_WIDTH - 0.14) * side;
+        const py = builtMap.getGroundHeightAt(px, pz) + 0.072;
+        pts.push(new THREE.Vector3(px, py, pz));
+      }
+      const geo = new THREE.BufferGeometry().setFromPoints(pts);
+      const mat = new THREE.LineBasicMaterial({ color: "#F7F7F2", transparent: true, opacity: 0.82 });
+      overlayGroup.add(new THREE.Line(geo, mat));
+      disposables.push(geo, mat);
     }
-  }
-  const coneInst = new THREE.InstancedMesh(coneGeo, coneMat, conePositions.length);
-  const dummy = new THREE.Object3D();
-  conePositions.forEach(([x, y, z], idx) => {
-    dummy.position.set(x, y, z);
-    dummy.rotation.set(0, idx * 0.7, 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.updateMatrix();
-    coneInst.setMatrixAt(idx, dummy.matrix);
-  });
-  coneInst.instanceMatrix.needsUpdate = true;
-  coneInst.castShadow = true;
-  overlayGroup.add(coneInst);
-  disposables.push(coneGeo, coneMat);
 
-  // 3. Overhead Start / Finish Arch at Checkpoint 0 (wide clear span: 9.6m)
-  const cp0 = track.checkpoints[0];
+    const centerPts: THREE.Vector3[] = [];
+    for (let i = 0; i <= n; i++) {
+      const idx = i % n;
+      const curr = waypoints[idx];
+      const py = builtMap.getGroundHeightAt(curr.x, curr.z) + 0.072;
+      centerPts.push(new THREE.Vector3(curr.x, py, curr.z));
+    }
+    const centerGeo = new THREE.BufferGeometry().setFromPoints(centerPts);
+    const centerMat = new THREE.LineDashedMaterial({
+      color: "#E8E4D4",
+      dashSize: 1.5,
+      gapSize: 1.6,
+      transparent: true,
+      opacity: 0.55,
+    });
+    const centerLine = new THREE.Line(centerGeo, centerMat);
+    centerLine.computeLineDistances();
+    overlayGroup.add(centerLine);
+    disposables.push(centerGeo, centerMat);
+  }
+
+  // 3. Low 3D Alternating Red-and-White Racing Kerbs hugging both sides of the road (1 draw call!)
+  {
+    const kerbPositions: number[] = [];
+    const kerbColors: number[] = [];
+    const kerbIndices: number[] = [];
+    const redCol = new THREE.Color("#D9383A");
+    const whiteCol = new THREE.Color("#F7F7F2");
+
+    let vCursor = 0;
+    for (const side of [-1, 1] as const) {
+      const innerOff = RC_TRACK_HALF_WIDTH * side;
+      const outerOff = (RC_TRACK_HALF_WIDTH + KERB_WIDTH) * side;
+
+      for (let i = 0; i < n; i++) {
+        const a = waypoints[i];
+        const b = waypoints[(i + 1) % n];
+        const na = normals[i];
+        const nb = normals[(i + 1) % n];
+
+        const axIn = a.x + na.rx * innerOff;
+        const azIn = a.z + na.rz * innerOff;
+        const axOut = a.x + na.rx * outerOff;
+        const azOut = a.z + na.rz * outerOff;
+
+        const bxIn = b.x + nb.rx * innerOff;
+        const bzIn = b.z + nb.rz * innerOff;
+        const bxOut = b.x + nb.rx * outerOff;
+        const bzOut = b.z + nb.rz * outerOff;
+
+        const ayIn = builtMap.getGroundHeightAt(axIn, azIn) + 0.055;
+        const ayOut = builtMap.getGroundHeightAt(axOut, azOut) + 0.055;
+        const byIn = builtMap.getGroundHeightAt(bxIn, bzIn) + 0.055;
+        const byOut = builtMap.getGroundHeightAt(bxOut, bzOut) + 0.055;
+
+        const col = i % 2 === 0 ? redCol : whiteCol;
+
+        // Top sloped kerb face + outer vertical lip (6 vertices per segment)
+        const v0 = vCursor;
+        const verts: Array<[number, number, number]> = [
+          [axIn, ayIn + 0.01, azIn], // 0: A inner low
+          [axOut, ayOut + KERB_HEIGHT, azOut], // 1: A outer crest
+          [bxIn, byIn + 0.01, bzIn], // 2: B inner low
+          [bxOut, byOut + KERB_HEIGHT, bzOut], // 3: B outer crest
+          [axOut, ayOut - 0.04, azOut], // 4: A outer base
+          [bxOut, byOut - 0.04, bzOut], // 5: B outer base
+        ];
+        for (const [vx, vy, vz] of verts) {
+          kerbPositions.push(vx, vy, vz);
+          kerbColors.push(col.r, col.g, col.b);
+        }
+        vCursor += 6;
+
+        if (side === 1) {
+          // Right kerb
+          kerbIndices.push(v0 + 0, v0 + 1, v0 + 2, v0 + 1, v0 + 3, v0 + 2);
+          kerbIndices.push(v0 + 1, v0 + 4, v0 + 3, v0 + 4, v0 + 5, v0 + 3);
+        } else {
+          // Left kerb (flip winding so normals face +Y and outward)
+          kerbIndices.push(v0 + 0, v0 + 2, v0 + 1, v0 + 1, v0 + 2, v0 + 3);
+          kerbIndices.push(v0 + 1, v0 + 3, v0 + 4, v0 + 4, v0 + 3, v0 + 5);
+        }
+      }
+    }
+
+    const kerbGeo = new THREE.BufferGeometry();
+    kerbGeo.setAttribute("position", new THREE.Float32BufferAttribute(kerbPositions, 3));
+    kerbGeo.setAttribute("color", new THREE.Float32BufferAttribute(kerbColors, 3));
+    kerbGeo.setIndex(kerbIndices);
+    kerbGeo.computeVertexNormals();
+
+    const kerbMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      flatShading: true,
+      roughness: 0.72,
+      metalness: 0.02,
+    });
+    const kerbMesh = new THREE.Mesh(kerbGeo, kerbMat);
+    kerbMesh.name = "rc_racing_kerbs";
+    kerbMesh.receiveShadow = true;
+    kerbMesh.castShadow = true;
+    overlayGroup.add(kerbMesh);
+    disposables.push(kerbGeo, kerbMat);
+  }
+
+  // 4. RC-Scaled Orange Witch's Hats (Traffic Cones) along the outside of the kerbs!
+  {
+    const { baseGeo, coneGeo, bandGeo } = createWitchHatConeTemplate();
+    const baseMat = new THREE.MeshStandardMaterial({ color: "#1E293B", flatShading: true, roughness: 0.85 });
+    const coneMat = new THREE.MeshStandardMaterial({ color: "#F97316", flatShading: true, roughness: 0.55 });
+    const bandMat = new THREE.MeshStandardMaterial({ color: "#F8FAFC", flatShading: true, roughness: 0.45 });
+
+    const conePositions: Array<[number, number, number]> = [];
+    const coneStride = 3; // Every ~6.3m so corners read clearly at RC height!
+    for (let i = 0; i < n; i += coneStride) {
+      const curr = waypoints[i];
+      const norm = normals[i];
+      for (const side of [-1, 1] as const) {
+        const cx = curr.x + norm.rx * CONE_OFFSET * side;
+        const cz = curr.z + norm.rz * CONE_OFFSET * side;
+        if (builtMap.getSurfaceAt(cx, cz) === "water_oob") continue;
+        const cy = builtMap.getGroundHeightAt(cx, cz);
+        conePositions.push([cx, cy, cz]);
+      }
+    }
+
+    const baseInst = new THREE.InstancedMesh(baseGeo, baseMat, conePositions.length);
+    const coneInst = new THREE.InstancedMesh(coneGeo, coneMat, conePositions.length);
+    const bandInst = new THREE.InstancedMesh(bandGeo, bandMat, conePositions.length);
+    const dummy = new THREE.Object3D();
+
+    conePositions.forEach(([x, y, z], idx) => {
+      dummy.position.set(x, y, z);
+      dummy.rotation.set(0, idx * 0.45, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      baseInst.setMatrixAt(idx, dummy.matrix);
+      coneInst.setMatrixAt(idx, dummy.matrix);
+      bandInst.setMatrixAt(idx, dummy.matrix);
+    });
+    baseInst.instanceMatrix.needsUpdate = true;
+    coneInst.instanceMatrix.needsUpdate = true;
+    bandInst.instanceMatrix.needsUpdate = true;
+    coneInst.castShadow = true;
+
+    overlayGroup.add(baseInst, coneInst, bandInst);
+    disposables.push(baseGeo, coneGeo, bandGeo, baseMat, coneMat, bandMat);
+  }
+
+  // 5. RC-Scaled Checkered Start / Finish Gantry Arch at Checkpoint 0
   if (cp0) {
     const archGroup = new THREE.Group();
     const archYaw = Math.atan2(-cp0.forward.x, -cp0.forward.z);
-    archGroup.position.set(cp0.center.x, cp0.center.y, cp0.center.z);
+    archGroup.position.set(cp0.center.x, cp0.center.y + 0.055, cp0.center.z);
     archGroup.rotation.y = archYaw;
 
-    const pillarGeo = new THREE.BoxGeometry(0.55, 5.2, 0.55);
+    const spanHalf = RC_TRACK_HALF_WIDTH + KERB_WIDTH + 0.15;
+    const pillarGeo = new THREE.BoxGeometry(0.24, 2.05, 0.24);
     const pillarMat = new THREE.MeshStandardMaterial({ color: "#E11D48", flatShading: true, roughness: 0.55 });
-    const bannerGeo = new THREE.BoxGeometry(10.2, 1.15, 0.55);
-    const bannerMat = new THREE.MeshStandardMaterial({ color: "#1E293B", flatShading: true, roughness: 0.5 });
+    const bannerTex = createCheckeredBannerTexture();
+    const bannerGeo = new THREE.BoxGeometry(spanHalf * 2 + 0.3, 0.52, 0.26);
+    const bannerMat = new THREE.MeshStandardMaterial({ map: bannerTex, flatShading: true, roughness: 0.5 });
 
     const leftPillar = new THREE.Mesh(pillarGeo, pillarMat);
-    leftPillar.position.set(-4.8, 2.6, 0);
+    leftPillar.position.set(-spanHalf, 1.02, 0);
     leftPillar.castShadow = true;
     const rightPillar = new THREE.Mesh(pillarGeo, pillarMat);
-    rightPillar.position.set(4.8, 2.6, 0);
+    rightPillar.position.set(spanHalf, 1.02, 0);
     rightPillar.castShadow = true;
     const banner = new THREE.Mesh(bannerGeo, bannerMat);
-    banner.position.set(0, 5.0, 0);
+    banner.position.set(0, 1.98, 0);
     banner.castShadow = true;
 
     archGroup.add(leftPillar, rightPillar, banner);
     overlayGroup.add(archGroup);
-    disposables.push(pillarGeo, pillarMat, bannerGeo, bannerMat);
+    disposables.push(pillarGeo, pillarMat, bannerTex, bannerGeo, bannerMat);
   }
 
-  // 4. Floating spinning Aussie Esky '?' Item Crates
+  // 6. RC-Scaled Floating Spinning Aussie Esky '?' Item Crates
   const badgeTex = createEskyQuestionBadgeTexture();
   disposables.push(badgeTex);
   const itemCrateMeshes = new Map<string, THREE.Group>();
-  for (const pad of track.itemPads) {
+  for (const pad of itemPads) {
     const crate = createEskyCoolerMesh(badgeTex);
-    crate.position.set(pad.position.x, pad.position.y + 0.5, pad.position.z);
+    crate.scale.setScalar(0.34);
+    crate.position.set(pad.position.x, pad.position.y + 0.42, pad.position.z);
     overlayGroup.add(crate);
     itemCrateMeshes.set(pad.id, crate);
   }

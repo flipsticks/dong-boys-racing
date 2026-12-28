@@ -98,9 +98,27 @@ export function stepVehicle(
   let vLateral = car.vx * rx + car.vz * rz;
 
   const isBoosting = car.boostSec > 0;
-  // Boosting ignores off-road grass/sand slowdown!
-  const surfaceSpeedMult = isBoosting ? Math.max(1.0, surfProps.speedMultiplier) : surfProps.speedMultiplier;
-  const surfaceDragMult = isBoosting ? 1.0 : surfProps.dragMultiplier;
+  const isOffRoadSurface = surface === "grass" || surface === "sand_playground";
+  if (isOffRoadSurface && !isBoosting) {
+    car.offTrackSec += dt;
+  } else {
+    car.offTrackSec = Math.max(0, car.offTrackSec - dt * 4.5);
+  }
+
+  // Mild off-track slowdown kicks in smoothly after a ~0.4s grace delay on thick grass/sand
+  const OFF_TRACK_DELAY_SEC = 0.4;
+  const OFF_TRACK_RAMP_SEC = 0.45;
+  let surfaceSpeedMult = surfProps.speedMultiplier;
+  let surfaceDragMult = surfProps.dragMultiplier;
+  if (isBoosting) {
+    // Boosting ignores off-road grass/sand slowdown!
+    surfaceSpeedMult = Math.max(1.0, surfProps.speedMultiplier);
+    surfaceDragMult = 1.0;
+  } else if (isOffRoadSurface) {
+    const slowFactor = clamp((car.offTrackSec - OFF_TRACK_DELAY_SEC) / OFF_TRACK_RAMP_SEC, 0, 1);
+    surfaceSpeedMult = 1.0 + (surfProps.speedMultiplier - 1.0) * slowFactor;
+    surfaceDragMult = 1.0 + (surfProps.dragMultiplier - 1.0) * slowFactor;
+  }
 
   const maxForwardSpeed =
     params.baseTopSpeed * mult.topSpeed * surfaceSpeedMult * (isBoosting ? car.boostMult : 1.0);
@@ -111,10 +129,11 @@ export function stepVehicle(
   const reverse = clamp(input.reverse, 0, 1);
   const spaceJustPressed = input.brakeDrift && !car.prevBrakeDrift;
   const spaceJustReleased = !input.brakeDrift && car.prevBrakeDrift;
+  const speedRatio = params.baseTopSpeed / 31;
 
   if (!spinningOut) {
     // 5. Mario Kart Hop + Drift-Boost logic on Spacebar
-    const canStartDrift = vForward > 8.5 && Math.abs(steerInput) > 0.15 && car.y <= 0.08;
+    const canStartDrift = vForward > params.baseTopSpeed * 0.27 && Math.abs(steerInput) > 0.15 && car.y <= 0.08;
 
     if (spaceJustPressed && car.y <= 0.08) {
       if (canStartDrift) {
@@ -129,7 +148,7 @@ export function stepVehicle(
 
     if (car.drifting) {
       // Keep drifting while Space held and moving forward fast enough
-      if (!input.brakeDrift || vForward < 5.5) {
+      if (!input.brakeDrift || vForward < params.baseTopSpeed * 0.17) {
         // Release mini-turbo if charged!
         if (spaceJustReleased && (car.driftTier === 1 || car.driftTier === 2)) {
           const tier: 1 | 2 = car.driftTier;
@@ -143,7 +162,7 @@ export function stepVehicle(
             car.boostSource = "mini_turbo";
           }
           // Modest velocity kick so drift mini-turbo feels snappy without overpowering items
-          vForward = Math.max(vForward + (tier === 2 ? 3.2 : 1.8), maxForwardSpeed * 0.86);
+          vForward = Math.max(vForward + (tier === 2 ? 3.2 : 1.8) * speedRatio, maxForwardSpeed * 0.86);
           events.push({ type: "mini_turbo", carId: car.id, tier });
         }
         car.drifting = false;

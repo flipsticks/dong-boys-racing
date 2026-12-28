@@ -21,6 +21,7 @@ function lerpAngle(a: number, b: number, t: number): number {
 }
 
 export class ChaseCameraController {
+  private readonly scale: number;
   private smoothedYaw = 0;
   private smoothedY = 0;
   private smoothedBoostDist = 0;
@@ -30,6 +31,10 @@ export class ChaseCameraController {
   // Pre-allocated scratch vectors (zero per-frame GC allocations)
   private camPos = new THREE.Vector3();
   private lookAtPos = new THREE.Vector3();
+
+  constructor(scale = 1.0) {
+    this.scale = scale;
+  }
 
   reset(car: SimCarState): void {
     this.smoothedYaw = car.yaw;
@@ -66,11 +71,12 @@ export class ChaseCameraController {
     // Gently damp vertical hop bounce so tiny drift hops don't jolt the whole horizon
     this.smoothedY += (ryCar - this.smoothedY) * expAlpha(9.5, dt);
 
+    const s = this.scale;
     // Smoothly spring boost pull-back & drift lateral swing without lagging longitudinal car XZ!
-    const targetBoostDist = car.boostSec > 0 ? 1.25 : 0;
+    const targetBoostDist = car.boostSec > 0 ? 1.25 * s : 0;
     this.smoothedBoostDist += (targetBoostDist - this.smoothedBoostDist) * expAlpha(8.0, dt);
 
-    const targetDriftLat = car.drifting && !lookBack ? car.driftDir * 1.15 : 0;
+    const targetDriftLat = car.drifting && !lookBack ? car.driftDir * 1.15 * s : 0;
     this.smoothedDriftLat += (targetDriftLat - this.smoothedDriftLat) * expAlpha(7.5, dt);
 
     const fx = -Math.sin(this.smoothedYaw);
@@ -79,8 +85,8 @@ export class ChaseCameraController {
     const rightZ = -Math.sin(this.smoothedYaw);
 
     const dirSign = lookBack ? -1 : 1;
-    const camDist = 10.2 + this.smoothedBoostDist;
-    const camHeight = 4.6;
+    const camDist = 10.2 * s + this.smoothedBoostDist;
+    const camHeight = 4.6 * s;
 
     this.camPos.set(
       rxCar - fx * camDist * dirSign + rightX * this.smoothedDriftLat,
@@ -89,9 +95,9 @@ export class ChaseCameraController {
     );
 
     this.lookAtPos.set(
-      rxCar + fx * 7.5 * dirSign,
-      this.smoothedY + 1.35,
-      rzCar + fz * 7.5 * dirSign
+      rxCar + fx * 7.5 * s * dirSign,
+      this.smoothedY + 1.35 * s,
+      rzCar + fz * 7.5 * s * dirSign
     );
 
     camera.position.copy(this.camPos);

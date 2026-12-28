@@ -182,8 +182,9 @@ export function activatePowerUp(
       // Drop Bunnings Snag behind bumper:
       // 1) Folded bread + caramelised brown onion strips that quickly flops FLAT (~0.35s) as the snag rolls out
       // 2) Rolling BBQ sausage picking a random angle anywhere in the 180° arc behind the deployer!
-      const dropX = car.x - fx * 3.1;
-      const dropZ = car.z - fz * 3.1;
+      const sc = params.entityScale;
+      const dropX = car.x - fx * 3.1 * sc;
+      const dropZ = car.z - fz * 3.1 * sc;
       const groundY = world.getHeightAt(dropX, dropZ);
       hazards.push({
         id: `hz_${nextHazardId++}`,
@@ -199,7 +200,7 @@ export function activatePowerUp(
         vz: 0,
         yaw: car.yaw,
         ageSec: 0,
-        radius: 1.35,
+        radius: 1.35 * sc,
         ttlSec: def.durationSec > 0 ? def.durationSec : 20,
         armDelaySec: 0.35,
         phase: "travel",
@@ -214,7 +215,7 @@ export function activatePowerUp(
       const dirX = -fx * Math.cos(backArcAngle) + rx * Math.sin(backArcAngle);
       const dirZ = -fz * Math.cos(backArcAngle) + rz * Math.sin(backArcAngle);
       const dirLen = Math.hypot(dirX, dirZ) || 1;
-      const rollSpeed = 7.6;
+      const rollSpeed = 7.6 * (params.baseTopSpeed / 31);
       const rvx = (dirX / dirLen) * rollSpeed;
       const rvz = (dirZ / dirLen) * rollSpeed;
 
@@ -224,16 +225,16 @@ export function activatePowerUp(
         variant: "rolling_sausage",
         ownerId: car.id,
         targetId: null,
-        x: dropX + (dirX / dirLen) * 0.45,
-        y: groundY + 0.3,
-        z: dropZ + (dirZ / dirLen) * 0.45,
+        x: dropX + (dirX / dirLen) * 0.45 * sc,
+        y: groundY + 0.3 * sc,
+        z: dropZ + (dirZ / dirLen) * 0.45 * sc,
         vx: rvx,
-        vy: 1.6,
+        vy: 1.6 * Math.sqrt(sc),
         vz: rvz,
         yaw: Math.atan2(-rvx, -rvz),
         rollAngle: 0,
         ageSec: 0,
-        radius: 0.95,
+        radius: 0.95 * sc,
         ttlSec: ROLLING_SAUSAGE_TTL_SEC,
         armDelaySec: 0.25,
         phase: "travel",
@@ -445,10 +446,11 @@ export function stepDelayedActivationsAndMelee(
         }
 
         // Check for rival car in the strike zone while slamming/holding down
+        const sc = params.entityScale;
         if (car.thongSwingPos >= 0.55 && !car.thongScoopedVictimId) {
-          const strikeX = car.x + fx * 3.6;
-          const strikeZ = car.z + fz * 3.6;
-          const strikeRadius = 3.15;
+          const strikeX = car.x + fx * 3.6 * sc;
+          const strikeZ = car.z + fz * 3.6 * sc;
+          const strikeRadius = 3.15 * sc;
           const maxDistSq = (strikeRadius + params.carRadius) ** 2;
 
           for (const victim of cars) {
@@ -479,11 +481,11 @@ export function stepDelayedActivationsAndMelee(
           car.thongPinTimerSec += dt;
           const scooped = cars.find((c) => c.id === car.thongScoopedVictimId);
           if (scooped) {
-            const tipX = car.x + fx * 3.35;
-            const tipZ = car.z + fz * 3.35;
+            const tipX = car.x + fx * 3.35 * sc;
+            const tipZ = car.z + fz * 3.35 * sc;
             scooped.x += (tipX - scooped.x) * Math.min(1, dt * 18);
             scooped.z += (tipZ - scooped.z) * Math.min(1, dt * 18);
-            scooped.y = Math.max(scooped.y, car.y + 0.25);
+            scooped.y = Math.max(scooped.y, car.y + 0.25 * sc);
             scooped.vx = car.vx;
             scooped.vz = car.vz;
             scooped.spinoutSec = Math.max(scooped.spinoutSec, 0.9);
@@ -505,12 +507,12 @@ export function stepDelayedActivationsAndMelee(
           car.thongPinTimerSec = 0;
           if (victim) {
             const lateralSign = Math.random() < 0.5 ? -1 : 1;
-            const lateralKick = lateralSign * (2.6 + Math.random() * 1.4);
-            // High arc clearing roof + strong backward launch (~12–15m behind player!)
-            victim.vy = 11.8;
-            victim.y = Math.max(victim.y, car.y + 1.45);
-            victim.vx = car.vx - fx * 22.0 + rx * lateralKick;
-            victim.vz = car.vz - fz * 22.0 + rz * lateralKick;
+            const lateralKick = lateralSign * (2.6 + Math.random() * 1.4) * (params.baseTopSpeed / 31);
+            // High arc clearing roof + strong backward launch
+            victim.vy = 11.8 * Math.sqrt(params.entityScale);
+            victim.y = Math.max(victim.y, car.y + 1.45 * params.entityScale);
+            victim.vx = car.vx - fx * 22.0 * (params.baseTopSpeed / 31) + rx * lateralKick;
+            victim.vz = car.vz - fz * 22.0 * (params.baseTopSpeed / 31) + rz * lateralKick;
             victim.spinoutSec = Math.max(victim.spinoutSec, 1.65);
             events.push({ type: "thong_hit", attackerId: car.id, targetId: victim.id });
           }

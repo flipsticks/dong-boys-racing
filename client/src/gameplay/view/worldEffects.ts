@@ -429,6 +429,11 @@ function createMagpieSwarmMesh(): THREE.Group {
 export class HazardVisualManager {
   readonly group = new THREE.Group();
   private meshes = new Map<string, THREE.Group>();
+  private readonly scale: number;
+
+  constructor(scale = 1.0) {
+    this.scale = scale;
+  }
 
   sync(hazards: SimHazard[], timeSec: number, alpha = 1): void {
     const activeIds = new Set<string>();
@@ -438,6 +443,7 @@ export class HazardVisualManager {
       let mesh = this.meshes.get(h.id);
       if (!mesh) {
         mesh = this.buildMeshFor(h);
+        mesh.scale.setScalar(this.scale);
         this.meshes.set(h.id, mesh);
         this.group.add(mesh);
       }
@@ -604,9 +610,11 @@ export class ParticlePool {
   private particles: Particle[] = [];
   private cursor = 0;
   private dummy = new THREE.Object3D();
+  private readonly scale: number;
 
-  constructor() {
-    const geo = new THREE.OctahedronGeometry(0.28, 0);
+  constructor(scale = 1.0) {
+    this.scale = scale;
+    const geo = new THREE.OctahedronGeometry(0.28 * scale, 0);
     const mat = new THREE.MeshBasicMaterial({ color: "#FFFFFF" });
     this.mesh = new THREE.InstancedMesh(geo, mat, MAX_PARTICLES);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -660,6 +668,7 @@ export class ParticlePool {
   }
 
   emitForCar(car: SimCarState): void {
+    const s = this.scale;
     const fx = -Math.sin(car.yaw);
     const fz = -Math.cos(car.yaw);
     const rx = Math.cos(car.yaw);
@@ -669,11 +678,11 @@ export class ParticlePool {
     if (car.sunblockSprayAnimSec > 0) {
       const progress = 1 - Math.min(1, car.sunblockSprayAnimSec / 0.85);
       const orbitAngle = progress * Math.PI * 2.6;
-      const localCanX = Math.cos(orbitAngle) * 2.15;
-      const localCanZ = Math.sin(orbitAngle) * 2.15;
+      const localCanX = Math.cos(orbitAngle) * 2.15 * s;
+      const localCanZ = Math.sin(orbitAngle) * 2.15 * s;
       const worldCanX = car.x + rx * localCanX - fx * localCanZ;
       const worldCanZ = car.z + rz * localCanX - fz * localCanZ;
-      const worldCanY = car.y + 1.45 + Math.sin(progress * Math.PI * 4) * 0.2;
+      const worldCanY = car.y + (1.45 + Math.sin(progress * Math.PI * 4) * 0.2) * s;
 
       // Shoot 3 misty SPF white/cream droplets inward toward the car each frame
       const toCarX = (car.x - worldCanX) * 2.6;
@@ -681,12 +690,12 @@ export class ParticlePool {
       for (let i = 0; i < 3; i++) {
         const mistHex = i === 0 ? "#FFFFFF" : i === 1 ? "#FEF9C3" : "#E0F2FE";
         this.spawn(
-          worldCanX + (Math.random() - 0.5) * 0.25,
-          worldCanY + (Math.random() - 0.5) * 0.2,
-          worldCanZ + (Math.random() - 0.5) * 0.25,
-          toCarX + car.vx * 0.55 + (Math.random() - 0.5) * 2.6,
-          -0.8 + (Math.random() - 0.5) * 2.0,
-          toCarZ + car.vz * 0.55 + (Math.random() - 0.5) * 2.6,
+          worldCanX + (Math.random() - 0.5) * 0.25 * s,
+          worldCanY + (Math.random() - 0.5) * 0.2 * s,
+          worldCanZ + (Math.random() - 0.5) * 0.25 * s,
+          toCarX + car.vx * 0.55 + (Math.random() - 0.5) * 2.6 * s,
+          (-0.8 + (Math.random() - 0.5) * 2.0) * s,
+          toCarZ + car.vz * 0.55 + (Math.random() - 0.5) * 2.6 * s,
           0.34 + Math.random() * 0.14,
           0.95 + Math.random() * 0.35,
           mistHex
@@ -701,12 +710,12 @@ export class ParticlePool {
         for (let i = 0; i < 3; i++) {
           const splashHex = Math.random() < 0.55 ? "#FEF08A" : Math.random() < 0.7 ? "#FFFFFF" : "#FDE047";
           this.spawn(
-            car.x + (Math.random() - 0.5) * 0.9,
-            car.y + 1.15 + Math.random() * 0.45,
-            car.z + (Math.random() - 0.5) * 0.9,
-            car.vx * 0.65 + (Math.random() - 0.5) * 4.2,
-            2.2 + Math.random() * 2.2,
-            car.vz * 0.65 + (Math.random() - 0.5) * 4.2,
+            car.x + (Math.random() - 0.5) * 0.9 * s,
+            car.y + (1.15 + Math.random() * 0.45) * s,
+            car.z + (Math.random() - 0.5) * 0.9 * s,
+            car.vx * 0.65 + (Math.random() - 0.5) * 4.2 * s,
+            (2.2 + Math.random() * 2.2) * s,
+            car.vz * 0.65 + (Math.random() - 0.5) * 4.2 * s,
             0.28 + Math.random() * 0.14,
             0.88,
             splashHex
@@ -716,21 +725,21 @@ export class ParticlePool {
     }
 
     // 3. Drift sparks from rear wheels (Amber Tier 1 -> Cyan Tier 2)
-    if (car.drifting && car.y < 0.2) {
+    if (car.drifting) {
       const sparkHex =
         car.driftTier === 2 ? "#22D3EE" : car.driftTier === 1 ? "#F59E0B" : "#FDE68A";
       const count = car.driftTier > 0 ? 2 : 1;
       for (let i = 0; i < count; i++) {
-        const side = i % 2 === 0 ? -0.9 : 0.9;
-        const sx = car.x - fx * 1.35 + rx * side;
-        const sz = car.z - fz * 1.35 + rz * side;
+        const side = (i % 2 === 0 ? -0.9 : 0.9) * s;
+        const sx = car.x - fx * 1.35 * s + rx * side;
+        const sz = car.z - fz * 1.35 * s + rz * side;
         this.spawn(
           sx,
-          0.25,
+          car.y + 0.22 * s,
           sz,
-          -fx * (4 + Math.random() * 4) + (Math.random() - 0.5) * 3,
-          1.6 + Math.random() * 2.0,
-          -fz * (4 + Math.random() * 4) + (Math.random() - 0.5) * 3,
+          -fx * (4 + Math.random() * 4) * s + (Math.random() - 0.5) * 3 * s,
+          (1.6 + Math.random() * 2.0) * s,
+          -fz * (4 + Math.random() * 4) * s + (Math.random() - 0.5) * 3 * s,
           0.22 + Math.random() * 0.12,
           car.driftTier === 2 ? 1.05 : 0.8,
           sparkHex
@@ -889,9 +898,11 @@ export class SkidmarkPool {
   private dummy = new THREE.Object3D();
   private tmpColor = new THREE.Color();
   private stampSkip = 0;
+  private readonly scale: number;
 
-  constructor() {
-    const geo = new THREE.PlaneGeometry(0.42, 0.92);
+  constructor(scale = 1.0) {
+    this.scale = scale;
+    const geo = new THREE.PlaneGeometry(0.42 * scale, 0.92 * scale);
     geo.rotateX(-Math.PI / 2);
     const mat = new THREE.MeshBasicMaterial({
       color: "#FFFFFF",
@@ -919,7 +930,8 @@ export class SkidmarkPool {
   }
 
   emitForCar(car: SimCarState): void {
-    if (!(car.drifting || car.spinoutSec > 0) || car.y > 0.16 || car.speed < 4) return;
+    const s = this.scale;
+    if (!(car.drifting || car.spinoutSec > 0) || car.speed < 2.2) return;
     this.stampSkip++;
     if (this.stampSkip % 2 !== 0) return; // Stamp every 2nd physics tick (~30 Hz) for crisp continuous tracks
 
@@ -940,13 +952,13 @@ export class SkidmarkPool {
         : "#5D7A36";
     this.tmpColor.set(hex);
 
-    for (const side of [-0.9, 0.9]) {
+    for (const side of [-0.88 * s, 0.88 * s]) {
       const idx = this.cursor;
       this.cursor = (this.cursor + 1) % MAX_SKIDMARKS;
       this.dummy.position.set(
-        car.x - fx * 1.25 + rx * side,
-        0.068,
-        car.z - fz * 1.25 + rz * side
+        car.x - fx * 1.25 * s + rx * side,
+        car.y + 0.068,
+        car.z - fz * 1.25 * s + rz * side
       );
       this.dummy.rotation.set(0, car.yaw, 0);
       this.dummy.scale.set(1, 1, 1);

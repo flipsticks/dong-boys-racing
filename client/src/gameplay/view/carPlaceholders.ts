@@ -740,10 +740,16 @@ export function updateCarRigVisuals(
   rig.root.position.set(rx, ry, rz);
   rig.root.rotation.y = rYaw + rSpinoutYaw;
 
-  // Keep blob shadow glued to ground even when hopping
-  rig.blobShadow.position.y = -ry + 0.04;
-  const shadowScale = Math.max(0.55, 1.0 - ry * 0.18);
-  rig.blobShadow.scale.set(shadowScale, 1, shadowScale);
+  // Keep blob shadow glued to ground
+  const rigScale = rig.root.scale.x || 1;
+  if (rigScale < 0.95) {
+    rig.blobShadow.position.y = 0.04;
+    rig.blobShadow.scale.set(1, 1, 1);
+  } else {
+    rig.blobShadow.position.y = -ry + 0.04;
+    const shadowScale = Math.max(0.55, 1.0 - ry * 0.18);
+    rig.blobShadow.scale.set(shadowScale, 1, shadowScale);
+  }
 
   // Wheel steering & rolling
   rig.wheels.fl.rotation.y = car.steerAngle;

@@ -101,10 +101,10 @@ export const SURFACE_PROPERTIES: Record<SurfaceType, SurfaceProperties> = {
     dragMultiplier: 1.12,
   },
   grass: {
-    label: "GRASS",
-    grip: 0.58,
-    speedMultiplier: 0.72,
-    dragMultiplier: 1.65,
+    label: "THICK GRASS",
+    grip: 0.65,
+    speedMultiplier: 0.65,
+    dragMultiplier: 1.45,
   },
   sand_playground: {
     label: "LOOSE SAND",
@@ -159,6 +159,8 @@ export interface PhysicsParams {
   lipoBoostMult: number;
   /** Car collision radius (m). */
   carRadius: number;
+  /** Visual/physical entity scale multiplier (1.0 = full car, 0.25 = RC car). */
+  entityScale: number;
   /** Arcade speed display multiplier (converts m/s to arcade km/h on HUD). */
   hudKmhScale: number;
 }
@@ -183,6 +185,7 @@ export const DEFAULT_PHYSICS_PARAMS: PhysicsParams = {
   miniTurbo2Mult: 1.19,
   lipoBoostMult: 1.42,
   carRadius: 1.45,
+  entityScale: 1.0,
   hudKmhScale: 3.6,
 };
 
@@ -270,6 +273,8 @@ export interface SimCarState {
   roadGrip: number;
   /** Effective traction 0..1 after accounting for drift/slip/spinout/boost. */
   effectiveGrip: number;
+  /** Seconds spent continuously off-track on grass/sand (drives delayed mild slowdown). */
+  offTrackSec: number;
 
   /** Progress & race standings. */
   lap: number;
