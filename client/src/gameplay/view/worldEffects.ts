@@ -1,4 +1,10 @@
 import * as THREE from "three";
+import {
+  gumStick as createDetailedGumStick,
+  magpie as createDetailedMagpie,
+  rollingSnag as createDetailedRollingSnag,
+  snagBread as createDetailedSnagBread,
+} from "../../models/powerups";
 import type { DemoPowerUpId, SimCarState, SimHazard } from "../sim/types";
 
 /**
@@ -468,7 +474,7 @@ export class HazardVisualManager {
         }
         // Shrink smoothly right before disappearing at the end of its roll
         const fadeScale = h.ttlSec < 0.28 ? Math.max(0.05, h.ttlSec / 0.28) : 1.0;
-        mesh.scale.setScalar(fadeScale);
+        mesh.scale.setScalar(this.scale * fadeScale);
       } else if (h.powerUpId === "safety_cone" && h.variant === "snag_bread") {
         // Animate the V-folded bread flopping open FLAT (~0.35s) onto the asphalt with a soft settle!
         const age = h.ageSec ?? 0;
@@ -504,7 +510,7 @@ export class HazardVisualManager {
         const dist = h.distanceTraveled ?? 0;
         const remain = maxRange - dist;
         const fadeScale = remain < 3.0 ? Math.max(0.08, remain / 3.0) : 1.0;
-        mesh.scale.setScalar(fadeScale);
+        mesh.scale.setScalar(this.scale * fadeScale);
       } else if (h.powerUpId === "swooping_magpie") {
         // Animate the 6-bird Magpie Swarm based on travel -> lock (circle) -> swoop (dive-bomb!)
         const flock = mesh.getObjectByName("swarm_flock");
@@ -577,14 +583,29 @@ export class HazardVisualManager {
     switch (h.powerUpId) {
       case "safety_cone":
         return h.variant === "rolling_sausage"
-          ? createRollingSausageMesh()
-          : createBunningsBreadAndOnionsMesh();
+          ? createDetailedRollingSnag()
+          : createDetailedSnagBread();
       case "homing_duck":
-        return createGumStickMesh();
-      case "swooping_magpie":
-        return createMagpieSwarmMesh();
+        return createDetailedGumStick();
+      case "swooping_magpie": {
+        const root = new THREE.Group();
+        const flock = new THREE.Group();
+        flock.name = "swarm_flock";
+        for (let i = 0; i < SWARM_BIRD_COUNT; i++) {
+          const bird = createDetailedMagpie(0.72);
+          bird.name = `swarm_bird_${i}`;
+          flock.add(bird);
+        }
+        root.add(flock);
+        const ring = new THREE.Mesh(new THREE.RingGeometry(1.55, 2.2, 18), reticleRedMat);
+        ring.name = "target_ring";
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = -4.6;
+        root.add(ring);
+        return root;
+      }
       default:
-        return createBunningsBreadAndOnionsMesh();
+        return createDetailedSnagBread();
     }
   }
 }

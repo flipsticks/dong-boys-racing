@@ -38,7 +38,9 @@ function createClosedCar(id: CarId, shape: Shape, colorId?: CarColorId): CarRig 
   const sill = suv ? .215 : .145;
   const belt = suv ? 1.035 : .965;
   const ink = new THREE.MeshStandardMaterial({color:0x131921,flatShading:true});
-  const lens = new THREE.MeshBasicMaterial({color:0xec3034});
+  const lens = new THREE.MeshBasicMaterial({color:0x791928});
+  const reverseLamp = new THREE.MeshBasicMaterial({color:0x626b76});
+  const brightRed = new THREE.Color(0xff3220);
   const lamp = new THREE.MeshBasicMaterial({color:0xe0edfa});
   type Point = [number,number,number];
   const batches = new Map<THREE.Material, number[]>();
@@ -157,7 +159,7 @@ function createClosedCar(id: CarId, shape: Shape, colorId?: CarColorId): CarRig 
       wrap(white,front(.585,.442,-.008),front(.668,.454,-.008),front(.668,.386,-.008),front(.585,.382,-.008));
       wrap(tail,rear(.325,.991),rear(.67,1.009),rear(.825,1.005,.294),rear(.817,.797,.09),rear(.45,.765));
       wrap(lens,rear(.35,.977,-.006),rear(.668,.992,-.006),rear(.812,.995,.069),rear(.734,.916,.024),rear(.445,.895,-.006));
-      wrap(white,rear(.471,.869,-.01),rear(.672,.89,-.01),rear(.652,.839,-.01),rear(.504,.822,-.01));
+      wrap(reverseLamp,rear(.471,.869,-.01),rear(.672,.89,-.01),rear(.652,.839,-.01),rear(.504,.822,-.01));
     } else {
       wrap(ink,front(0,.738),front(.45,.738),front(.336,.538),front(0,.538));
       wrap(alloy,front(0,.735,-.006),front(.47,.752,-.006),front(.426,.708,-.006),front(0,.678,-.006));
@@ -168,7 +170,7 @@ function createClosedCar(id: CarId, shape: Shape, colorId?: CarColorId): CarRig 
       wrap(lamp,front(.621,.392,-.005),front(.707,.392,-.005),front(.707,.328,-.005),front(.621,.328,-.005));
       wrap(tail,rear(.369,.888),rear(.698,.959),rear(.871,.928,.265),rear(.858,.666,.096),rear(.592,.633));
       wrap(lens,rear(.41,.874,-.005),rear(.699,.929,-.005),rear(.858,.889,.074),rear(.81,.803,.046),rear(.498,.79,-.005));
-      wrap(white,rear(.527,.767,-.009),rear(.808,.776,.037),rear(.78,.719,.03),rear(.568,.713,-.009));
+      wrap(reverseLamp,rear(.527,.767,-.009),rear(.808,.776,.037),rear(.78,.719,.03),rear(.568,.713,-.009));
       add(new THREE.CylinderGeometry(.049,.049,.159,8,1,true),alloy,'exhaust',-.579,.237,2.39).rotation.x=Math.PI/2;
     }
     wrap(dark,rear(0,suv?.51:.351),rear(.65,suv?.51:.351),rear(.8,.37,.061),rear(0,sill+.07));
@@ -213,7 +215,23 @@ function createClosedCar(id: CarId, shape: Shape, colorId?: CarColorId): CarRig 
   const blobShadow = add(new THREE.CircleGeometry(1, 20), new THREE.MeshBasicMaterial({ color: 0x1c2526, transparent: true, opacity: 0.23, depthWrite: false }), "blob_shadow", 0, 0.012, 0);
   blobShadow.scale.set(width * 0.53, length * 0.52, 1);
   blobShadow.rotation.x = -Math.PI / 2;
-  return { root, bodyMeshes, wheels, antennaPivot, blobShadow, triangleCount };
+  const filler = new THREE.Group();
+  filler.name = "fizz_filler";
+  filler.position.set(0.65, suv ? 1.02 : 0.95, 1.5);
+  root.add(filler);
+  const effects: NonNullable<CarRig["effects"]> = {
+    filler,
+    setCap() {},
+    lights(brake, reverse, drift, time) {
+      const pulse = drift ? 0.5 - 0.5 * Math.cos(time * 11) : 0;
+      const power = brake ? 1 : pulse;
+      lens.color.setHex(0x791928).lerp(brightRed, power);
+      tail.emissive.setRGB(0.67 * power, 0.007 * power, 0);
+      reverseLamp.color.setHex(reverse ? 0xffffff : 0x626b76);
+    },
+  };
+  effects.lights(false, false, false, 0);
+  return { root, bodyMeshes, wheels, antennaPivot, blobShadow, triangleCount, effects };
 }
 
 export const createSubaruXv = (colorId?: CarColorId) => createClosedCar("subaru_xv", "xv", colorId);

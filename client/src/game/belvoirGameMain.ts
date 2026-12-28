@@ -10,6 +10,8 @@ import {
   createSubaruXv,
   type CarRig,
 } from "../models";
+import { EskyPickup, resetEsky } from "../models/esky";
+import { createSunscreen } from "../models/sunscreen";
 import { RetroAudioManager } from "../gameplay/audio";
 import { HudController, type PressedKeysState } from "../gameplay/hud";
 import { RaceSimulation, type DemoTuningId, type DriverInput, type PhysicsParams } from "../gameplay/sim";
@@ -132,6 +134,20 @@ function bootBelvoirGame(): void {
   const skidmarks = new SkidmarkPool(0.28);
   scene.add(skidmarks.mesh);
 
+  const sunscreenGlow = createSunscreen(renderer);
+  const SUNSCREEN_LAYER = 29;
+
+  interface ActiveEskyAnim {
+    pickup: EskyPickup;
+    carId: string;
+    padId: string;
+    ageSec: number;
+    durationSec: number;
+  }
+  const activeEskyAnims: ActiveEskyAnim[] = [];
+  const eskyAnimPadIds = new Set<string>();
+  const targetVec = new THREE.Vector3();
+
   // 3. Real Low-Poly Car Models scaled to 0.25x RC size
   let playerCarId: BuiltInCarId = "mx5_nd";
   const carRigs = new Map<string, { rig: GameplayCarRig; modelId: BuiltInCarId }>();
@@ -147,9 +163,11 @@ function bootBelvoirGame(): void {
         scene.remove(existing.rig.root);
       }
       const def = getCarById(targetModelId);
+      const color = def.colors.find((c) => c.id === def.defaultColorId) ?? def.colors[0];
       const realModel = buildModelById(targetModelId, def.defaultColorId);
-      const rig = wrapModelAsGameplayCarRig(car.archetype, realModel, def.canonicalLength);
-      rig.root.scale.setScalar(RC_CAR_SCALE);
+      const baseModelScale = realModel.root.scale.x || 1;
+      const rig = wrapModelAsGameplayCarRig(car.archetype, realModel, def.canonicalLength, color.bodyHex);
+      rig.root.scale.setScalar(RC_CAR_SCALE * baseModelScale);
       scene.add(rig.root);
       carRigs.set(car.id, { rig, modelId: targetModelId });
     });
@@ -184,9 +202,21 @@ function bootBelvoirGame(): void {
   };
   (window as unknown as Record<string, unknown>).__dbrInspect = { sim, jumpToWaypoint };
 
-  const wpParam = new URLSearchParams(window.location.search).get("wp");
+  const searchParams = new URLSearchParams(window.location.search);
+  const carParam = searchParams.get("car");
+  if (carParam && CAR_CATALOG.some((c) => c.id === carParam)) {
+    playerCarId = carParam as BuiltInCarId;
+    syncCarRigs();
+  }
+  const wpParam = searchParams.get("wp");
   if (wpParam !== null && Number.isFinite(Number(wpParam))) {
     jumpToWaypoint(Math.floor(Number(wpParam)));
+  }
+  const demoMode = searchParams.get("demo"); // optional QA preview: "brake" | "reverse" | "powerups"
+  if (demoMode) {
+    sim.countdownSec = 0;
+    sim.countdownStage = 0;
+    sim.aiEnabled = false;
   }
 
   // 4. 7-Car Model Selector dropdown
@@ -224,6 +254,10 @@ function bootBelvoirGame(): void {
       chaseCam.reset(sim.player);
     },
     onResetRace: () => {
+      for (const anim of activeEskyAnims) anim.pickup.dispose();
+      activeEskyAnims.length = 0;
+      eskyAnimPadIds.clear();
+      for (const crate of belvoir.itemCrateMeshes.values()) resetEsky(crate);
       sim.reset(sim.player.tuningId);
       skidmarks.clear();
       syncCarRigs();
@@ -388,6 +422,25 @@ function bootBelvoirGame(): void {
       for (const ev of events) {
         if (ev.type === "item_pickup") {
           particles.emitEskySmashBurst(ev.x, ev.z);
+          const crate = belvoir.itemCrateMeshes.get(ev.padId);
+          const picker = sim.cars.find((c) => c.id === ev.carId);
+          if (crate && picker) {
+            const def = getCarById(
+              picker.isPlayer
+                ? playerCarId
+                : AI_CAR_MODELS[(sim.cars.indexOf(picker) - 1) % AI_CAR_MODELS.length]
+            );
+            const paintHex = (def.colors.find((c) => c.id === def.defaultColorId) ?? def.colors[0]).bodyHex;
+            const pickup = new EskyPickup(scene, crate, ev.powerUpId, paintHex);
+            activeEskyAnims.push({
+              pickup,
+              carId: ev.carId,
+              padId: ev.padId,
+              ageSec: 0,
+              durationSec: 0.9,
+            });
+            eskyAnimPadIds.add(ev.padId);
+          }
         } else if (ev.type === "thong_slap") {
           const car = sim.cars.find((c) => c.id === ev.carId);
           if (car) particles.emitThongSlapBurst(car, false);
@@ -400,23 +453,78 @@ function bootBelvoirGame(): void {
 
     audio.updateTelemetry(sim.player, pressed.w, frameDt);
 
+    // Optional QA visual preview mode (?demo=brake | reverse | thong | shield)
+    if (demoMode === "brake") {
+      for (const car of sim.cars) {
+        car.braking = true;
+        car.reversing = false;
+      }
+    } else if (demoMode === "reverse") {
+      for (const car of sim.cars) {
+        car.braking = false;
+        car.reversing = true;
+      }
+    } else if (demoMode === "thong") {
+      sim.player.thongActiveSec = 3.5;
+      sim.player.thongSwingPos = 0.25;
+    } else if (demoMode === "shield") {
+      sim.player.sunblockSprayAnimSec = 0.45;
+      if (!sim.player.activeBuffs.some((b) => b.id === "poly_shield")) {
+        sim.player.activeBuffs.push({ id: "poly_shield", remainingSec: 4 });
+      }
+    }
+
+    let anyShieldActive = false;
     for (const car of sim.cars) {
       const entry = carRigs.get(car.id);
       if (entry) {
         updateCarRigVisuals(entry.rig, car, frameDt, totalTimeSec, alpha);
+        const hasShield = car.activeBuffs.some((b) => b.id === "poly_shield");
+        if (hasShield) anyShieldActive = true;
+        entry.rig.root.traverse((o) => {
+          if (o instanceof THREE.Mesh && o !== entry.rig.blobShadow) {
+            if (hasShield) o.layers.enable(SUNSCREEN_LAYER);
+            else o.layers.disable(SUNSCREEN_LAYER);
+          }
+        });
       }
     }
     particles.update(frameDt);
     belvoir.builtMap.update(totalTimeSec);
 
+    // Step hinged Esky lid-flip & flying reward animations
+    for (let i = activeEskyAnims.length - 1; i >= 0; i--) {
+      const anim = activeEskyAnims[i];
+      anim.ageSec += frameDt;
+      const car = sim.cars.find((c) => c.id === anim.carId);
+      if (car) {
+        const cx = car.prevX + (car.x - car.prevX) * alpha;
+        const cy = car.prevY + (car.y - car.prevY) * alpha;
+        const cz = car.prevZ + (car.z - car.prevZ) * alpha;
+        targetVec.set(cx, cy + 0.35, cz);
+      } else {
+        targetVec.copy(anim.pickup.origin);
+      }
+      const progress = anim.ageSec / anim.durationSec;
+      anim.pickup.update(progress, targetVec);
+      if (progress >= 1) {
+        anim.pickup.dispose();
+        eskyAnimPadIds.delete(anim.padId);
+        activeEskyAnims.splice(i, 1);
+      }
+    }
+
     for (const pad of sim.itemPads) {
       const crate = belvoir.itemCrateMeshes.get(pad.id);
       if (!crate) continue;
-      crate.visible = pad.available;
+      if (eskyAnimPadIds.has(pad.id)) continue; // Driven by active EskyPickup lid-flip animation
       if (pad.available) {
+        if (!crate.visible) resetEsky(crate);
         crate.rotation.y = totalTimeSec * 2.0 + pad.x * 0.1;
         crate.rotation.x = Math.sin(totalTimeSec * 2.6 + pad.z) * 0.18;
         crate.position.y = pad.y + 0.42 + Math.sin(totalTimeSec * 3.4 + pad.x) * 0.08;
+      } else {
+        crate.visible = false;
       }
     }
 
@@ -434,6 +542,9 @@ function bootBelvoirGame(): void {
     hud.update(pressed, frameDt, totalTimeSec);
 
     renderer.render(scene, camera);
+    if (anyShieldActive) {
+      sunscreenGlow.draw(scene, camera, totalTimeSec);
+    }
   }
 
   hud.showBanner("BELVOIR PARK RC • STAY INSIDE THE WITCH'S HATS!", "#F59E0B", 2.8);

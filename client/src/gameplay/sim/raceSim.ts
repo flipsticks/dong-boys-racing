@@ -178,6 +178,9 @@ export class RaceSimulation {
         driftTier: 0,
         driftChargeNormalized: 0,
         prevBrakeDrift: false,
+        driftGraceSec: 0,
+        braking: false,
+        reversing: false,
         prevUsePowerUp: false,
 
         boostSec: 0,
@@ -282,6 +285,9 @@ export class RaceSimulation {
     p.drifting = false;
     p.driftTier = 0;
     p.driftChargeSec = 0;
+    p.driftGraceSec = 0;
+    p.braking = false;
+    p.reversing = false;
     p.offTrackSec = 0;
   }
 

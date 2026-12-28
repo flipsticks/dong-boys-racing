@@ -254,6 +254,12 @@ export interface SimCarState {
   driftChargeNormalized: number;
   /** Tracks previous frame Space state for hop edge-trigger. */
   prevBrakeDrift: boolean;
+  /** Forgiving grace window (s) after pressing Space so Space-then-Steer still starts a drift cleanly. */
+  driftGraceSec: number;
+  /** True when actively braking (triggers bright red rear brake lights). */
+  braking: boolean;
+  /** True when actively reversing (triggers bright white reverse lamps). */
+  reversing: boolean;
   /** Tracks previous frame Enter state for power-up edge-trigger. */
   prevUsePowerUp: boolean;
 

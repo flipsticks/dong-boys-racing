@@ -39,7 +39,9 @@ function createHatch(id: CarId, shape: Shape, colorId?: CarColorId): CarRig {
   const belt = ford ? .878 : .981;
   const ink = new THREE.MeshStandardMaterial({color:0x131921,flatShading:true});
   const amber=new THREE.MeshBasicMaterial({color:0xff9229});
-  const lens = new THREE.MeshBasicMaterial({color:0xec3034});
+  const lens = new THREE.MeshBasicMaterial({color:0x791928});
+  const reverseLamp = new THREE.MeshBasicMaterial({color:0x626b76});
+  const brightRed = new THREE.Color(0xff3220);
   const lamp = new THREE.MeshBasicMaterial({color:0xe0edfa});
   type Point = [number,number,number];
   const batches = new Map<THREE.Material, number[]>();
@@ -161,7 +163,7 @@ function createHatch(id: CarId, shape: Shape, colorId?: CarColorId): CarRig {
       wrap(tail,rear(.493,.862),rear(.686,.866),rear(.739,.748),rear(.727,.549),rear(.514,.545));
       wrap(lens,rear(.514,.823,-.006),rear(.675,.833,-.006),rear(.722,.73,-.006),rear(.526,.717,-.006));
       wrap(amber,rear(.523,.706,-.007),rear(.718,.71,-.007),rear(.713,.652,-.007),rear(.524,.648,-.007));
-      wrap(white,rear(.532,.636,-.007),rear(.694,.636,-.007),rear(.694,.599,-.007),rear(.532,.599,-.007));
+      wrap(reverseLamp,rear(.532,.636,-.007),rear(.694,.636,-.007),rear(.694,.599,-.007),rear(.532,.599,-.007));
     }else{
       wrap(alloy,front(0,.726),front(.414,.726),front(.524,.587),front(.344,.262),front(0,.262));
       wrap(ink,front(0,.701,-.006),front(.404,.701,-.006),front(.497,.586,-.006),front(.335,.283,-.006),front(0,.283,-.006));
@@ -175,7 +177,7 @@ function createHatch(id: CarId, shape: Shape, colorId?: CarColorId): CarRig {
       wrap(lamp,front(.53,.346,-.006),front(.643,.439,-.006),front(.747,.473,-.006),front(.702,.37,-.006));
       wrap(tail,rear(.283,.877),rear(.571,.967),rear(.803,.995),rear(.795,.815),rear(.543,.753));
       wrap(lens,rear(.317,.874,-.007),rear(.594,.946,-.007),rear(.784,.969,-.007),rear(.718,.884,-.007),rear(.505,.832,-.007));
-      wrap(white,rear(.481,.843,-.01),rear(.747,.885,-.01),rear(.698,.836,-.01),rear(.545,.798,-.01));
+      wrap(reverseLamp,rear(.481,.843,-.01),rear(.747,.885,-.01),rear(.698,.836,-.01),rear(.545,.798,-.01));
       face(lens,p(.796,.981,half-.068),p(.885,1.023,half-.336),p(.811,.83,half-.093));
       face(paint,p(0,1.412,1.448),p(.607,1.375,1.448),p(.628,1.355,1.696),p(0,1.41,1.721));
     }
@@ -226,7 +228,23 @@ function createHatch(id: CarId, shape: Shape, colorId?: CarColorId): CarRig {
   blobShadow.scale.set(width * 0.53, length * 0.52, 1);
   blobShadow.rotation.x = -Math.PI / 2;
   if (!ford) root.scale.setScalar(.85);
-  return { root, bodyMeshes, wheels, antennaPivot, blobShadow, triangleCount };
+  const filler = new THREE.Group();
+  filler.name = "fizz_filler";
+  filler.position.set(0.58, 0.92, 1.25);
+  root.add(filler);
+  const effects: NonNullable<CarRig["effects"]> = {
+    filler,
+    setCap() {},
+    lights(brake, reverse, drift, time) {
+      const pulse = drift ? 0.5 - 0.5 * Math.cos(time * 11) : 0;
+      const power = brake ? 1 : pulse;
+      lens.color.setHex(0x791928).lerp(brightRed, power);
+      tail.emissive.setRGB(0.67 * power, 0.007 * power, 0);
+      reverseLamp.color.setHex(reverse ? 0xffffff : 0x626b76);
+    },
+  };
+  effects.lights(false, false, false, 0);
+  return { root, bodyMeshes, wheels, antennaPivot, blobShadow, triangleCount, effects };
 }
 
 export const createFestiva = (colorId?: CarColorId) => createHatch("festiva_1999", "festiva", colorId);

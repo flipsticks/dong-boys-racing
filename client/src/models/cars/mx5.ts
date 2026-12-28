@@ -54,7 +54,9 @@ export function createMx5(colorId?: CarColorId): CarRig {
     [1.78,.795,.855,.835,.18],[1.91,.68,.83,.79,.23],[1.96,.49,.815,.78,.245]
   ];
   const black = new THREE.MeshStandardMaterial({color:0x12161e,flatShading:true});
-  const led = new THREE.MeshBasicMaterial({color:0xff3635});
+  const led = new THREE.MeshBasicMaterial({color:0x791928});
+  const reverseLamp = new THREE.MeshBasicMaterial({color:0x626b76});
+  const brightRed = new THREE.Color(0xff3220);
   const batches = new Map<THREE.Material,number[]>();
   function face(mat: THREE.Material, ...points: Point[]) {
     if (!batches.has(mat)) batches.set(mat, []);
@@ -93,7 +95,7 @@ export function createMx5(colorId?: CarColorId): CarRig {
     face(light,p(.565,.32,-1.932),p(.684,.359,-1.856),p(.684,.338,-1.856),p(.565,.30,-1.932));
     face(black,p(0,.25,1.966),p(.48,.25,1.966),p(.65,.33,1.967),p(.32,.39,1.969),p(0,.39,1.969));
     face(led,p(.46,.73,1.978),p(.72,.746,1.91),p(.60,.689,1.965),p(.46,.663,1.978));
-    for(const [radius,depth,mat] of [[.109,1.969,black],[.094,1.972,led],[.059,1.975,redLight]] as const)
+    for(const [radius,depth,mat] of [[.109,1.969,black],[.094,1.972,led],[.059,1.975,redLight],[.032,1.978,reverseLamp]] as const)
       add(new THREE.CircleGeometry(radius,12),mat,'rear_lens',s*.47,.675,depth);
     beam(p(.655,.79,-.44),p(.574,1.205,.045),.035,black,'pillar');
     beam(p(.65,.773,-.25),p(.879,.88,-.23),.024,black,'mirror_arm');
@@ -149,5 +151,21 @@ export function createMx5(colorId?: CarColorId): CarRig {
   const blobShadow = add(new THREE.CircleGeometry(1, 20), shadowMaterial, "blob_shadow", 0, 0.012, 0);
   blobShadow.scale.set(0.85, 1.83, 1);
   blobShadow.rotation.x = -Math.PI / 2;
-  return { root, bodyMeshes, wheels, antennaPivot, blobShadow, triangleCount };
+  const filler = new THREE.Group();
+  filler.name = "fizz_filler";
+  filler.position.set(0.55, 0.85, 1.35);
+  root.add(filler);
+  const effects: NonNullable<CarRig["effects"]> = {
+    filler,
+    setCap() {},
+    lights(brake, reverse, drift, time) {
+      const pulse = drift ? 0.5 - 0.5 * Math.cos(time * 11) : 0;
+      const power = brake ? 1 : pulse;
+      led.color.setHex(0x791928).lerp(brightRed, power);
+      redLight.emissive.setRGB(0.67 * power, 0.007 * power, 0);
+      reverseLamp.color.setHex(reverse ? 0xffffff : 0x626b76);
+    },
+  };
+  effects.lights(false, false, false, 0);
+  return { root, bodyMeshes, wheels, antennaPivot, blobShadow, triangleCount, effects };
 }

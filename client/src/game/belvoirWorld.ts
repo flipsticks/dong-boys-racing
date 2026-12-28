@@ -5,7 +5,7 @@ import type { ProvingGroundData } from "../gameplay/sim/provingGround";
 import {
   createEskyCoolerMesh,
   createEskyQuestionBadgeTexture,
-} from "../gameplay/view/arenaMesh";
+} from "../models/esky";
 
 export interface BelvoirPlayableWorld {
   builtMap: BuiltMap;
@@ -517,13 +517,14 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
     disposables.push(pillarGeo, pillarMat, bannerTex, bannerGeo, bannerMat, stripGeo, stripMat);
   }
 
-  // 6. RC-Scaled Floating Spinning Aussie Esky '?' Item Crates
+  // 6. RC-Scaled Floating Spinning Hinged Aussie Esky '?' Item Crates
   const badgeTex = createEskyQuestionBadgeTexture();
   disposables.push(badgeTex);
   const itemCrateMeshes = new Map<string, THREE.Group>();
   for (const pad of itemPads) {
     const crate = createEskyCoolerMesh(badgeTex);
     crate.scale.setScalar(0.34);
+    crate.userData.restScale = 0.34;
     crate.position.set(pad.position.x, pad.position.y + 0.42, pad.position.z);
     overlayGroup.add(crate);
     itemCrateMeshes.set(pad.id, crate);

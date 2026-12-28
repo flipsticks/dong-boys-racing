@@ -49,8 +49,10 @@ export function stepVehicle(
   const startVx = car.vx;
   const startVz = car.vz;
 
-  // 1. Sample current ground surface & road grip
+  // 1. Sample current ground surface, elevation & road grip
   const surface = world.getSurfaceAt(car.x, car.z);
+  const groundY = world.getHeightAt(car.x, car.z);
+  const isGrounded = car.y <= groundY + 0.12;
   const surfProps = SURFACE_PROPERTIES[surface];
   car.surface = surface;
   car.surfaceLabel = surfProps.label;
@@ -83,7 +85,7 @@ export function stepVehicle(
     car.driftTier = 0;
     car.driftChargeNormalized = 0;
     // Heavy ground damping during spinout, light air drag while launched airborne (e.g. Aussie Thong fling!)
-    const damp = car.y > 0.25 ? Math.exp(-0.55 * dt) : Math.exp(-3.4 * dt);
+    const damp = car.y > groundY + 0.25 ? Math.exp(-0.55 * dt) : Math.exp(-3.4 * dt);
     car.vx *= damp;
     car.vz *= damp;
     car.effectiveGrip = 0.12;
@@ -131,24 +133,40 @@ export function stepVehicle(
   const spaceJustReleased = !input.brakeDrift && car.prevBrakeDrift;
   const speedRatio = params.baseTopSpeed / 31;
 
-  if (!spinningOut) {
-    // 5. Mario Kart Hop + Drift-Boost logic on Spacebar
-    const canStartDrift = vForward > params.baseTopSpeed * 0.27 && Math.abs(steerInput) > 0.15 && car.y <= 0.08;
+  car.braking = false;
+  car.reversing = false;
 
-    if (spaceJustPressed && car.y <= 0.08) {
-      if (canStartDrift) {
-        car.drifting = true;
-        car.driftDir = steerInput > 0 ? 1 : -1;
-        car.driftChargeSec = 0;
-        car.driftTier = 0;
-        car.vy = params.hopImpulse;
-        events.push({ type: "hop", carId: car.id });
-      }
+  if (!spinningOut) {
+    // 5. Mario Kart Hop + Drift-Boost logic on Spacebar (relative to actual terrain groundY!)
+    if (spaceJustPressed && isGrounded) {
+      car.driftGraceSec = 0.35;
+    } else if (!input.brakeDrift) {
+      car.driftGraceSec = 0;
+    } else if (car.driftGraceSec > 0) {
+      car.driftGraceSec = Math.max(0, car.driftGraceSec - dt);
+    }
+
+    const canStartDrift =
+      !car.drifting &&
+      isGrounded &&
+      input.brakeDrift &&
+      car.driftGraceSec > 0 &&
+      vForward > params.baseTopSpeed * 0.22 &&
+      Math.abs(steerInput) > 0.12;
+
+    if (canStartDrift) {
+      car.drifting = true;
+      car.driftDir = steerInput > 0 ? 1 : -1;
+      car.driftGraceSec = 0;
+      car.driftChargeSec = 0;
+      car.driftTier = 0;
+      car.vy = params.hopImpulse;
+      events.push({ type: "hop", carId: car.id });
     }
 
     if (car.drifting) {
       // Keep drifting while Space held and moving forward fast enough
-      if (!input.brakeDrift || vForward < params.baseTopSpeed * 0.17) {
+      if (!input.brakeDrift || vForward < params.baseTopSpeed * 0.15) {
         // Release mini-turbo if charged!
         if (spaceJustReleased && (car.driftTier === 1 || car.driftTier === 2)) {
           const tier: 1 | 2 = car.driftTier;
@@ -191,6 +209,8 @@ export function stepVehicle(
 
     // 6. Longitudinal acceleration / braking / reverse
     const straightBraking = input.brakeDrift && !car.drifting;
+    car.braking = straightBraking || (reverse > 0.05 && vForward > 0.8);
+    car.reversing = reverse > 0.05 && vForward <= 0.8;
 
     if (straightBraking) {
       vForward = approach(vForward, 0, params.brakeDeceleration * dt);
@@ -216,9 +236,9 @@ export function stepVehicle(
       vForward = approach(vForward, 0, params.coastDeceleration * surfaceDragMult * dt);
     }
 
-    // Slight speed preservation assist while drifting so slides feel energetic
+    // Energetic speed preservation while drifting so slides carve corners smoothly
     if (car.drifting && throttle > 0.1) {
-      vForward = Math.max(vForward, maxForwardSpeed * 0.74);
+      vForward = Math.max(vForward, maxForwardSpeed * 0.8);
     }
 
     // 7. Steering & Yaw Rate
@@ -229,8 +249,8 @@ export function stepVehicle(
 
     let yawRate = 0;
     if (car.drifting) {
-      // Controlled drift arc: gentler forced inward bias so slides feel smooth and easy to modulate
-      const driftBias = car.driftDir * 0.44 + steerInput * 0.62;
+      // Responsive drift arc: crisp inward bite with easy countersteer modulation
+      const driftBias = car.driftDir * 0.52 + steerInput * 0.68;
       yawRate =
         -driftBias *
         params.baseSteerRate *
@@ -282,9 +302,9 @@ export function stepVehicle(
   // 9. Vertical hop & gravity
   car.vy -= params.gravity * dt;
   car.y += car.vy * dt;
-  const groundY = world.getHeightAt(car.x, car.z);
-  if (car.y <= groundY) {
-    car.y = groundY;
+  const nextGroundY = world.getHeightAt(car.x, car.z);
+  if (car.y <= nextGroundY) {
+    car.y = nextGroundY;
     car.vy = 0;
   }
 

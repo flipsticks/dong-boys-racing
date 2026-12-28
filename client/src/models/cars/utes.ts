@@ -206,7 +206,7 @@ function createUte(id: CarId, shape: Shape, colorId?: CarColorId): CarRig {
     const top=rail-.047, low=truck?.612:.48;
     wrap(tail,rear(.633,top),rear(.839,top),rear(.832,low),rear(.651,low));
     wrap(lens,rear(.652,top-.02,-.005),rear(.827,top-.02,-.005),rear(.811,low+.031,-.005),rear(.665,low+.031,-.005));
-    wrap(truck?reverseLamp:white,rear(.661,low+.187,-.009),rear(.821,low+.187,-.009),rear(.817,low+.104,-.009),rear(.664,low+.104,-.009));
+    wrap(reverseLamp,rear(.661,low+.187,-.009),rear(.821,low+.187,-.009),rear(.817,low+.104,-.009),rear(.664,low+.104,-.009));
     wrap(ink,rear(0,top-.045),rear(.158,top-.045),rear(.151,top-.112),rear(0,top-.112));
     wrap(truck?alloy:dark,rear(0,low-.016),rear(.8,low-.016),rear(.768,sill+.107),rear(0,sill+.107));
     wrap(ink,rear(0,low-.03,-.007),rear(.226,low-.03,-.007),rear(.225,low-.194,-.007),rear(0,low-.194,-.007));
@@ -282,6 +282,23 @@ function createUte(id: CarId, shape: Shape, colorId?: CarColorId): CarRig {
     effects={
       filler,
       setCap(open){ hinge.rotation.x=-1.93*THREE.MathUtils.clamp(open,0,1); },
+      lights(brake,reverse,drift,time){
+        const pulse=drift ? .5-.5*Math.cos(time*11) : 0;
+        const power=brake ? 1 : pulse;
+        lens.color.setHex(0x791928).lerp(brightRed,power);
+        tail.emissive.setRGB(.67*power,.007*power,0);
+        reverseLamp.color.setHex(reverse?0xffffff:0x626b76);
+      }
+    };
+    effects.lights(false,false,false,0);
+  } else {
+    const filler=new THREE.Group();
+    filler.name="fizz_filler";
+    filler.position.set(.68,rail+.02,1.95);
+    root.add(filler);
+    effects={
+      filler,
+      setCap() {},
       lights(brake,reverse,drift,time){
         const pulse=drift ? .5-.5*Math.cos(time*11) : 0;
         const power=brake ? 1 : pulse;

@@ -1,4 +1,10 @@
 import * as THREE from "three";
+import type { CarRig } from "../../models/cars/mx5";
+import {
+  fizzCan as createDetailedFizzCan,
+  sunscreen as createDetailedSunscreenCan,
+  thong as createDetailedThong,
+} from "../../models/powerups";
 import type { DemoCarArchetype, SimCarState } from "../sim/types";
 
 /**
@@ -31,6 +37,7 @@ export interface GameplayCarRig {
   flameGroup: THREE.Group;
   fizzStreamGroup: THREE.Group;
   thongPivot: THREE.Group;
+  carEffects?: CarRig["effects"];
   // Antenna damped spring state
   antennaVelX: number;
   antennaVelZ: number;
@@ -480,7 +487,9 @@ function createPowerUpAttachments(
   root: THREE.Group,
   bodyGroup: THREE.Group,
   frontZ: number,
-  exhaustZ: number
+  exhaustZ: number,
+  bodyHex?: string,
+  useDetailedModels = false
 ): PowerUpAttachments {
   // Sunblock Shield translucent pearlescent SPF shell (hidden unless active)
   const shieldGeo = new THREE.IcosahedronGeometry(2.35, 1);
@@ -491,21 +500,25 @@ function createPowerUpAttachments(
 
   // Animated orbiting SPF 50+ Aerosol Sunscreen Can (plays on Sunblock Shield activation)
   const sunscreenCanGroup = new THREE.Group();
-  const canBody = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.84, 8), sharedSunscreenBodyMat);
-  canBody.castShadow = true;
-  sunscreenCanGroup.add(canBody);
+  if (useDetailedModels) {
+    sunscreenCanGroup.add(createDetailedSunscreenCan());
+  } else {
+    const canBody = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.84, 8), sharedSunscreenBodyMat);
+    canBody.castShadow = true;
+    sunscreenCanGroup.add(canBody);
 
-  const canBand = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.26, 8), sharedSunscreenBandMat);
-  canBand.position.y = 0.04;
-  sunscreenCanGroup.add(canBand);
+    const canBand = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.26, 8), sharedSunscreenBandMat);
+    canBand.position.y = 0.04;
+    sunscreenCanGroup.add(canBand);
 
-  const canShoulder = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.24, 0.16, 8), sharedSunscreenCapMat);
-  canShoulder.position.y = 0.5;
-  sunscreenCanGroup.add(canShoulder);
+    const canShoulder = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.24, 0.16, 8), sharedSunscreenCapMat);
+    canShoulder.position.y = 0.5;
+    sunscreenCanGroup.add(canShoulder);
 
-  const canNozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.14, 7), sharedSunscreenCapMat);
-  canNozzle.position.y = 0.64;
-  sunscreenCanGroup.add(canNozzle);
+    const canNozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.14, 7), sharedSunscreenCapMat);
+    canNozzle.position.y = 0.64;
+    sunscreenCanGroup.add(canNozzle);
+  }
 
   // Translucent spray mist cone shooting out from the nozzle toward the car (-Z in can local space)
   const mistGeo = new THREE.ConeGeometry(0.55, 1.55, 7, 1, true);
@@ -522,25 +535,32 @@ function createPowerUpAttachments(
   sodaCanGroup.position.set(1.85, 2.75, 0.45);
 
   const sodaCanTiltPivot = new THREE.Group();
-  const sodaBody = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.98, 10), sharedSodaYellowMat);
-  sodaBody.castShadow = true;
-  sodaCanTiltPivot.add(sodaBody);
+  let sodaCanTab: THREE.Mesh;
+  if (useDetailedModels) {
+    const can = createDetailedFizzCan();
+    sodaCanTiltPivot.add(can);
+    sodaCanTab = (can.getObjectByName("soda_tab") as THREE.Mesh) ?? new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.03, 0.2), sharedCanSilverMat);
+  } else {
+    const sodaBody = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.98, 10), sharedSodaYellowMat);
+    sodaBody.castShadow = true;
+    sodaCanTiltPivot.add(sodaBody);
 
-  const sodaBand = new THREE.Mesh(new THREE.CylinderGeometry(0.332, 0.332, 0.28, 10), sharedSodaStripeMat);
-  sodaBand.position.y = 0.05;
-  sodaCanTiltPivot.add(sodaBand);
+    const sodaBand = new THREE.Mesh(new THREE.CylinderGeometry(0.332, 0.332, 0.28, 10), sharedSodaStripeMat);
+    sodaBand.position.y = 0.05;
+    sodaCanTiltPivot.add(sodaBand);
 
-  const sodaTopRim = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.32, 0.08, 10), sharedCanSilverMat);
-  sodaTopRim.position.y = 0.52;
-  sodaCanTiltPivot.add(sodaTopRim);
+    const sodaTopRim = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.32, 0.08, 10), sharedCanSilverMat);
+    sodaTopRim.position.y = 0.52;
+    sodaCanTiltPivot.add(sodaTopRim);
 
-  const sodaBotRim = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.28, 0.08, 10), sharedCanSilverMat);
-  sodaBotRim.position.y = -0.52;
-  sodaCanTiltPivot.add(sodaBotRim);
+    const sodaBotRim = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.28, 0.08, 10), sharedCanSilverMat);
+    sodaBotRim.position.y = -0.52;
+    sodaCanTiltPivot.add(sodaBotRim);
 
-  const sodaCanTab = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.04, 0.24), sharedCanSilverMat);
-  sodaCanTab.position.set(0, 0.58, 0.02);
-  sodaCanTiltPivot.add(sodaCanTab);
+    sodaCanTab = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.04, 0.24), sharedCanSilverMat);
+    sodaCanTab.position.set(0, 0.58, 0.02);
+    sodaCanTiltPivot.add(sodaCanTab);
+  }
 
   sodaCanGroup.add(sodaCanTiltPivot);
   sodaCanGroup.visible = false;
@@ -627,8 +647,10 @@ function createPowerUpAttachments(
   fizzStreamGroup.visible = false;
   bodyGroup.add(fizzStreamGroup);
 
-  // Giant Classic Aussie Double-Plugger Thong mounted at front nose
-  const thongPivot = createAussieThongMesh();
+  // Giant Classic Aussie Double-Plugger Thong mounted at front nose (body-matched complementary sole!)
+  const thongPivot = useDetailedModels
+    ? createDetailedThong(bodyHex ?? "#C92A2A")
+    : createAussieThongMesh();
   thongPivot.position.set(0, 0.88, frontZ - 0.32);
   thongPivot.visible = false;
   bodyGroup.add(thongPivot);
@@ -653,14 +675,9 @@ function createPowerUpAttachments(
  */
 export function wrapModelAsGameplayCarRig(
   archetype: DemoCarArchetype,
-  model: {
-    root: THREE.Group;
-    bodyMeshes: THREE.Mesh[];
-    wheels: { fl: THREE.Group; fr: THREE.Group; rl: THREE.Group; rr: THREE.Group };
-    antennaPivot: THREE.Group;
-    blobShadow: THREE.Mesh;
-  },
-  carLength = 4.2
+  model: CarRig,
+  carLength = 4.2,
+  bodyHex = "#C92A2A"
 ): GameplayCarRig {
   const root = new THREE.Group();
   root.name = `gameplay_${model.root.name}`;
@@ -694,7 +711,7 @@ export function wrapModelAsGameplayCarRig(
   });
 
   const halfLen = carLength * 0.5;
-  const attachments = createPowerUpAttachments(root, bodyGroup, -halfLen, halfLen + 0.05);
+  const attachments = createPowerUpAttachments(root, bodyGroup, -halfLen, halfLen + 0.05, bodyHex, true);
 
   return {
     archetype,
@@ -705,6 +722,7 @@ export function wrapModelAsGameplayCarRig(
     antennaPivot: model.antennaPivot,
     blobShadow: model.blobShadow,
     ...attachments,
+    carEffects: model.effects,
     antennaVelX: 0,
     antennaVelZ: 0,
     antennaRotX: 0,
@@ -879,6 +897,18 @@ export function updateCarRigVisuals(
     const pinQuiver = car.thongScoopedVictimId ? Math.sin(timeSec * 52) * 0.05 : 0;
     const pitch = 1.38 - eased * 1.66 + idleBob + pinQuiver;
     rig.thongPivot.rotation.set(pitch, 0, Math.sin(timeSec * 6) * 0.05);
+  }
+
+  // Live reactive rear brake lights, pulsing drift taillights, reverse lamps & HiLux hinged filler cap
+  if (rig.carEffects) {
+    rig.carEffects.lights(car.braking, car.reversing, car.drifting, timeSec);
+    const capOpen =
+      car.sodaPourAnimSec > 0
+        ? Math.min(1, (0.55 - car.sodaPourAnimSec) / 0.14)
+        : car.sodaTossAnimSec > 0
+        ? Math.max(0, car.sodaTossAnimSec / 0.24)
+        : 0;
+    rig.carEffects.setCap(capOpen);
   }
 
   // Boost visuals: fizzy lemonade stream for Fizz Turbo vs. compact flames for drift mini-turbo
