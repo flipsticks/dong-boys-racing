@@ -212,11 +212,9 @@ function bootBelvoirGame(): void {
   if (wpParam !== null && Number.isFinite(Number(wpParam))) {
     jumpToWaypoint(Math.floor(Number(wpParam)));
   }
-  const demoMode = searchParams.get("demo"); // optional QA preview: "brake" | "reverse" | "thong_slam" | "shield1" | "shield2" | "snag"
-  const shieldStyleParam: "startrek" | "silhouette" =
-    demoMode === "shield2" ? "silhouette" : "startrek";
+  const demoMode = searchParams.get("demo"); // optional QA preview: "brake" | "reverse" | "thong_slam" | "shield" | "snag"
   for (const { rig } of carRigs.values()) {
-    rig.shieldStyle = shieldStyleParam;
+    rig.shieldStyle = "startrek";
   }
   if (demoMode) {
     sim.countdownSec = 0;
@@ -504,7 +502,7 @@ function bootBelvoirGame(): void {
     } else if (demoMode === "thong" || demoMode === "thong_slam") {
       sim.player.thongActiveSec = 3.5;
       sim.player.thongSwingPos = demoMode === "thong_slam" ? 1.0 : 0.25;
-    } else if (demoMode === "shield" || demoMode === "shield1" || demoMode === "shield2") {
+    } else if (demoMode === "shield") {
       if (!sim.player.activeBuffs.some((b) => b.id === "poly_shield")) {
         sim.player.activeBuffs.push({ id: "poly_shield", remainingSec: 4 });
       }
@@ -514,7 +512,7 @@ function bootBelvoirGame(): void {
     for (const car of sim.cars) {
       const entry = carRigs.get(car.id);
       if (entry) {
-        entry.rig.shieldStyle = shieldStyleParam;
+        entry.rig.shieldStyle = "startrek";
         updateCarRigVisuals(entry.rig, car, frameDt, totalTimeSec, alpha);
         const hasShield = car.activeBuffs.some((b) => b.id === "poly_shield");
         if (hasShield) anyShieldActive = true;
