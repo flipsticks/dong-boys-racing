@@ -1,0 +1,920 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Dong Boys Racing — Driving Physics & Power-Up Tech Demo</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23C92A2A'/%3E%3Ctext x='16' y='22' font-size='18' text-anchor='middle' fill='%23FEF08A' font-family='monospace' font-weight='bold'%3ERC%3C/text%3E%3C/svg%3E"
+    />
+    <style>
+      :root {
+        --bg-panel: rgba(20, 26, 34, 0.82);
+        --bg-panel-solid: #161d26;
+        --border-subtle: rgba(255, 255, 255, 0.16);
+        --text-main: #f8fafc;
+        --text-muted: #94a3b8;
+        --accent-gold: #f59e0b;
+        --accent-cyan: #22d3ee;
+        --accent-green: #22c55e;
+        --accent-red: #ef4444;
+        --font-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+        --font-ui: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      }
+
+      * {
+        box-sizing: border-box;
+        user-select: none;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #d8e7b8;
+        font-family: var(--font-ui);
+        color: var(--text-main);
+      }
+
+      #viewport {
+        position: fixed;
+        inset: 0;
+        width: 100vw;
+        height: 100vh;
+      }
+
+      /* HUD Overlay Root */
+      #hud-root {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: 10;
+      }
+
+      .hud-card {
+        background: var(--bg-panel);
+        border: 2px solid var(--border-subtle);
+        border-radius: 12px;
+        backdrop-filter: blur(8px);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+        pointer-events: auto;
+      }
+
+      /* TOP-LEFT: 3-Car Switcher Strip (vertical stack so top-center never overlaps) */
+      #car-switcher-panel {
+        position: absolute;
+        top: 14px;
+        left: 14px;
+        width: 214px;
+        padding: 8px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .panel-kicker {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--text-muted);
+      }
+
+      #car-switcher-list {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+
+      .car-pill {
+        appearance: none;
+        background: rgba(255, 255, 255, 0.06);
+        border: 2px solid rgba(255, 255, 255, 0.14);
+        border-radius: 9px;
+        padding: 6px 9px;
+        color: var(--text-main);
+        cursor: pointer;
+        text-align: left;
+        transition: transform 0.1s ease, border-color 0.15s ease, background 0.15s ease;
+        min-width: 132px;
+      }
+
+      .car-pill:hover {
+        background: rgba(255, 255, 255, 0.12);
+        transform: translateY(-1px);
+      }
+
+      .car-pill.active {
+        background: rgba(245, 158, 11, 0.18);
+        border-color: var(--accent-gold);
+        box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.4);
+      }
+
+      .car-pill-head {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-bottom: 5px;
+      }
+
+      .car-swatch {
+        width: 11px;
+        height: 11px;
+        border-radius: 3px;
+        border: 2px solid #fff;
+        flex-shrink: 0;
+      }
+
+      .car-name {
+        font-size: 11px;
+        font-weight: 800;
+        white-space: nowrap;
+      }
+
+      .car-role {
+        margin-left: auto;
+        font-family: var(--font-mono);
+        font-size: 9px;
+        font-weight: 700;
+        color: #cbd5e1;
+        text-transform: uppercase;
+      }
+
+      .car-bars {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .stat-row {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+      }
+
+      .stat-lbl {
+        font-family: var(--font-mono);
+        font-size: 9px;
+        color: var(--text-muted);
+        width: 24px;
+      }
+
+      .stat-segs {
+        display: flex;
+        gap: 2px;
+      }
+
+      .seg {
+        width: 12px;
+        height: 4px;
+        border-radius: 2px;
+        background: rgba(255, 255, 255, 0.14);
+      }
+
+      .seg.on {
+        background: #facc15;
+      }
+
+      /* TOP-CENTER: Power-Up Roulette Slot & Active Buffs */
+      #top-center-hud {
+        position: absolute;
+        top: 14px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+        pointer-events: none;
+      }
+
+      #hud-powerup-box {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 8px 14px;
+        min-width: 244px;
+        border-width: 3px;
+        transition: border-color 0.15s ease, transform 0.12s ease;
+      }
+
+      #hud-powerup-box.spinning {
+        transform: scale(1.04);
+      }
+
+      #hud-powerup-box.ready {
+        box-shadow: 0 0 20px rgba(245, 158, 11, 0.35);
+      }
+
+      #hud-powerup-icon {
+        width: 44px;
+        height: 44px;
+        border-radius: 10px;
+        background: rgba(255, 255, 255, 0.1);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 25px;
+        font-weight: 900;
+        flex-shrink: 0;
+      }
+
+      .pu-info {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      #hud-powerup-tier {
+        font-family: var(--font-mono);
+        font-size: 9px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+      }
+
+      #hud-powerup-name {
+        font-size: 15px;
+        font-weight: 900;
+        line-height: 1.1;
+      }
+
+      #hud-powerup-prompt {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        color: #cbd5e1;
+      }
+
+      #hud-buff-bars {
+        display: flex;
+        gap: 8px;
+      }
+
+      .buff-pill {
+        background: var(--bg-panel);
+        border: 2px solid var(--accent-cyan);
+        border-radius: 8px;
+        padding: 4px 9px;
+        min-width: 140px;
+      }
+
+      .buff-head {
+        display: flex;
+        justify-content: space-between;
+        font-family: var(--font-mono);
+        font-size: 10px;
+        font-weight: 800;
+        margin-bottom: 3px;
+      }
+
+      .buff-track {
+        height: 5px;
+        background: rgba(255, 255, 255, 0.15);
+        border-radius: 3px;
+        overflow: hidden;
+      }
+
+      .buff-fill {
+        height: 100%;
+      }
+
+      #hud-banner {
+        margin-top: 4px;
+        padding: 7px 16px;
+        border-radius: 999px;
+        background: rgba(15, 23, 42, 0.9);
+        border: 2px solid var(--accent-gold);
+        font-family: var(--font-mono);
+        font-size: 12px;
+        font-weight: 900;
+        letter-spacing: 0.08em;
+        opacity: 0;
+        transform: translateY(-6px);
+        transition: opacity 0.16s ease, transform 0.16s ease;
+        white-space: nowrap;
+      }
+
+      #hud-banner.visible {
+        opacity: 1;
+        transform: translateY(0);
+      }
+
+      /* TOP-RIGHT: Audio / Graphics / Tuner Toggle Pill */
+      #top-right-controls {
+        position: absolute;
+        top: 14px;
+        right: 14px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 8px;
+      }
+
+      .pill-btn {
+        appearance: none;
+        background: rgba(255, 255, 255, 0.1);
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        border-radius: 7px;
+        color: var(--text-main);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 700;
+        padding: 5px 9px;
+        cursor: pointer;
+      }
+
+      .pill-btn:hover {
+        background: rgba(255, 255, 255, 0.18);
+      }
+
+      .pill-btn.off {
+        opacity: 0.6;
+      }
+
+      .pill-btn.active {
+        background: var(--accent-gold);
+        color: #111827;
+        border-color: #fde68a;
+      }
+
+      #audio-vol-slider {
+        width: 64px;
+        accent-color: var(--accent-gold);
+        cursor: pointer;
+      }
+
+      /* COLLAPSIBLE PHYSICS & POWER-UP TUNER DRAWER */
+      #tuner-drawer {
+        position: absolute;
+        top: 62px;
+        right: 14px;
+        width: 312px;
+        max-height: calc(100vh - 260px);
+        overflow-y: auto;
+        padding: 12px;
+        display: none;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      #tuner-drawer.open {
+        display: flex;
+      }
+
+      .drawer-section {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding-bottom: 10px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      }
+
+      .drawer-section:last-child {
+        border-bottom: none;
+        padding-bottom: 0;
+      }
+
+      .tuner-row {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .tuner-label {
+        display: flex;
+        justify-content: space-between;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: #e2e8f0;
+      }
+
+      .tuner-val {
+        color: var(--accent-cyan);
+        font-weight: 800;
+      }
+
+      .tuner-row input[type="range"] {
+        width: 100%;
+        accent-color: var(--accent-cyan);
+        cursor: pointer;
+      }
+
+      .dev-grid {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 5px;
+      }
+
+      .dev-grid-2 {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 5px;
+      }
+
+      .dev-grid-3 {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr;
+        gap: 5px;
+      }
+
+      .dev-btn {
+        appearance: none;
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-left: 4px solid var(--accent-gold);
+        border-radius: 7px;
+        color: var(--text-main);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 700;
+        padding: 6px 9px;
+        gap: 10px;
+        cursor: pointer;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+
+      .dev-btn small {
+        font-size: 9px;
+        color: var(--text-muted);
+        white-space: nowrap;
+      }
+
+      .dev-btn:hover {
+        background: rgba(255, 255, 255, 0.16);
+      }
+
+      .dev-btn.compact {
+        border-left-width: 1px;
+        justify-content: center;
+        text-align: center;
+        font-size: 10px;
+        padding: 6px 5px;
+      }
+
+      /* BOTTOM-LEFT: Position Badge + Circuit Minimap */
+      #bottom-left-hud {
+        position: absolute;
+        bottom: 14px;
+        left: 14px;
+        display: flex;
+        align-items: flex-end;
+        gap: 10px;
+      }
+
+      #minimap-card {
+        padding: 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      #minimap-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+      }
+
+      #minimap-canvas {
+        display: block;
+        border-radius: 8px;
+        background: rgba(15, 23, 42, 0.55);
+      }
+
+      #hud-standings-list {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 3px 8px;
+        font-family: var(--font-mono);
+        font-size: 10px;
+      }
+
+      .standing-row {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        color: #cbd5e1;
+      }
+
+      .standing-row.me {
+        color: #fef08a;
+        font-weight: 900;
+      }
+
+      .st-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        border: 1px solid #fff;
+        flex-shrink: 0;
+      }
+
+      #position-card {
+        padding: 10px 14px;
+        min-width: 108px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .place-line {
+        display: flex;
+        align-items: baseline;
+        line-height: 1;
+      }
+
+      #hud-place-num {
+        font-family: var(--font-mono);
+        font-size: 42px;
+        font-weight: 900;
+      }
+
+      #hud-place-suffix {
+        font-family: var(--font-mono);
+        font-size: 14px;
+        font-weight: 900;
+        margin-left: 2px;
+        color: #cbd5e1;
+      }
+
+      #hud-place-total {
+        font-family: var(--font-mono);
+        font-size: 13px;
+        color: var(--text-muted);
+        margin-left: 4px;
+      }
+
+      #hud-lap-text {
+        margin-top: 4px;
+        font-family: var(--font-mono);
+        font-size: 12px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        color: #e2e8f0;
+      }
+
+      /* BOTTOM-CENTER: On-Screen Live Keycap Visualizer */
+      #keys-card {
+        position: absolute;
+        bottom: 14px;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 9px 14px;
+        display: flex;
+        align-items: flex-end;
+        gap: 14px;
+        pointer-events: none;
+      }
+
+      .wasd-cluster {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+      }
+
+      .wasd-row {
+        display: flex;
+        gap: 4px;
+      }
+
+      .action-cluster {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .keycap {
+        min-width: 38px;
+        height: 36px;
+        padding: 0 8px;
+        border-radius: 7px;
+        background: rgba(30, 41, 59, 0.92);
+        border: 2px solid rgba(148, 163, 184, 0.45);
+        box-shadow: 0 4px 0 #0f172a;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        font-family: var(--font-mono);
+        transition: transform 0.05s ease, background 0.06s ease, border-color 0.06s ease, box-shadow 0.05s ease;
+      }
+
+      .keycap .k-main {
+        font-size: 13px;
+        font-weight: 900;
+        line-height: 1;
+        color: #f8fafc;
+      }
+
+      .keycap .k-sub {
+        font-size: 8px;
+        font-weight: 700;
+        color: #94a3b8;
+        margin-top: 2px;
+        letter-spacing: 0.05em;
+      }
+
+      .keycap.wide {
+        min-width: 134px;
+      }
+
+      .keycap.pressed {
+        transform: translateY(3px);
+        background: #fbbf24;
+        border-color: #fef08a;
+        box-shadow: 0 1px 0 #92400e, 0 0 14px rgba(245, 158, 11, 0.7);
+      }
+
+      .keycap.pressed .k-main,
+      .keycap.pressed .k-sub {
+        color: #0f172a !important;
+        font-weight: 900;
+      }
+
+      #key-enter.pressed {
+        background: var(--accent-cyan);
+        border-color: #cffafe;
+        box-shadow: 0 1px 0 #155e75, 0 0 14px rgba(34, 211, 238, 0.8);
+      }
+
+      /* BOTTOM-RIGHT: Speedometer & Live Road Grip Level */
+      #bottom-right-hud {
+        position: absolute;
+        bottom: 14px;
+        right: 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        width: 248px;
+      }
+
+      #hud-drift-badge {
+        align-self: flex-end;
+        padding: 4px 11px;
+        border-radius: 999px;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 900;
+        letter-spacing: 0.06em;
+        color: #ffffff;
+        opacity: 0;
+        transform: translateY(4px);
+        transition: opacity 0.12s ease, transform 0.12s ease;
+      }
+
+      #hud-drift-badge.show {
+        opacity: 1;
+        transform: translateY(0);
+      }
+
+      .telemetry-card {
+        padding: 10px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .speed-row {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+      }
+
+      #hud-speed-val {
+        font-family: var(--font-mono);
+        font-size: 38px;
+        font-weight: 900;
+        line-height: 1;
+        letter-spacing: -0.02em;
+      }
+
+      .speed-unit {
+        font-family: var(--font-mono);
+        font-size: 12px;
+        font-weight: 800;
+        color: var(--text-muted);
+      }
+
+      .meter-track {
+        height: 9px;
+        border-radius: 5px;
+        background: rgba(255, 255, 255, 0.12);
+        overflow: hidden;
+      }
+
+      .meter-fill {
+        height: 100%;
+        width: 0%;
+        border-radius: 5px;
+        transition: width 0.06s linear, background 0.12s ease;
+      }
+
+      .grip-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        font-family: var(--font-mono);
+      }
+
+      #hud-grip-val {
+        font-size: 18px;
+        font-weight: 900;
+      }
+
+      #hud-grip-surface {
+        font-size: 10px;
+        font-weight: 800;
+        color: #cbd5e1;
+      }
+
+      .grip-footer {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-family: var(--font-mono);
+        font-size: 10px;
+        font-weight: 800;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="viewport"></div>
+
+    <div id="hud-root">
+      <!-- TOP-LEFT: 3 Car Tunings Switcher -->
+      <div id="car-switcher-panel" class="hud-card">
+        <div class="panel-kicker">3 Tuned Demo Cars (Press 1 / 2 / 3)</div>
+        <div id="car-switcher-list"></div>
+      </div>
+
+      <!-- TOP-CENTER: Power-Up Roulette Slot & Active Buffs -->
+      <div id="top-center-hud">
+        <div id="hud-powerup-box" class="hud-card">
+          <div id="hud-powerup-icon">?</div>
+          <div class="pu-info">
+            <div id="hud-powerup-tier">HIT ? CRATE ON TRACK</div>
+            <div id="hud-powerup-name">No Power-Up</div>
+            <div id="hud-powerup-prompt">EMPTY</div>
+          </div>
+        </div>
+        <div id="hud-buff-bars"></div>
+        <div id="hud-banner"></div>
+      </div>
+
+      <!-- TOP-RIGHT: Audio, Graphics & Tuner Controls -->
+      <div id="top-right-controls" class="hud-card">
+        <button id="btn-audio-mute" type="button" class="pill-btn">🔊 SFX</button>
+        <button id="btn-music-toggle" type="button" class="pill-btn">🎵 Music: ON</button>
+        <input
+          id="audio-vol-slider"
+          type="range"
+          min="0"
+          max="1"
+          step="0.05"
+          value="0.65"
+          title="Master Volume"
+        />
+        <button id="btn-shadows-toggle" type="button" class="pill-btn">☀ Shadows: ON</button>
+        <button id="btn-toggle-tuner" type="button" class="pill-btn">⚙ Tuner</button>
+      </div>
+
+      <!-- COLLAPSIBLE ITERATION & PHYSICS TUNER DRAWER -->
+      <aside id="tuner-drawer" class="hud-card">
+        <div class="drawer-section">
+          <div class="panel-kicker">Live Physics Sliders</div>
+          <div id="tuner-sliders"></div>
+          <div class="dev-grid-2">
+            <button id="btn-reset-physics" type="button" class="dev-btn compact">Reset Defaults</button>
+            <button id="btn-copy-json" type="button" class="dev-btn compact">Copy JSON</button>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="panel-kicker">Equip Power-Up Instantly</div>
+          <div id="tuner-powerups" class="dev-grid"></div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="panel-kicker">Test Mario Kart Comeback Rolls</div>
+          <div class="dev-grid-3">
+            <button id="btn-roll-1st" type="button" class="dev-btn compact">Roll 1st</button>
+            <button id="btn-roll-mid" type="button" class="dev-btn compact">Roll Mid</button>
+            <button id="btn-roll-last" type="button" class="dev-btn compact">Roll Last</button>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="panel-kicker">Pack & Arena Controls</div>
+          <div class="dev-grid-2">
+            <button id="btn-warp-first" type="button" class="dev-btn compact">Warp to 1st</button>
+            <button id="btn-warp-last" type="button" class="dev-btn compact">Warp to 4th</button>
+            <button id="btn-toggle-ai" type="button" class="dev-btn compact">AI Pacers: ON</button>
+            <button id="btn-respawn" type="button" class="dev-btn compact">Respawn [R]</button>
+          </div>
+          <button id="btn-reset-race" type="button" class="dev-btn compact">Reset Grid & Race</button>
+        </div>
+      </aside>
+
+      <!-- BOTTOM-LEFT: Circuit Minimap + Race Position -->
+      <div id="bottom-left-hud">
+        <div id="minimap-card" class="hud-card">
+          <div id="minimap-header">
+            <span class="panel-kicker">Circuit Map</span>
+            <span class="panel-kicker" style="color: #fef08a">▲ YOU</span>
+          </div>
+          <canvas id="minimap-canvas" width="210" height="150"></canvas>
+          <div id="hud-standings-list"></div>
+        </div>
+
+        <div id="position-card" class="hud-card">
+          <div class="panel-kicker">Position</div>
+          <div class="place-line">
+            <span id="hud-place-num">4</span>
+            <span id="hud-place-suffix">TH</span>
+            <span id="hud-place-total">/ 4</span>
+          </div>
+          <div id="hud-lap-text">LAP 1</div>
+        </div>
+      </div>
+
+      <!-- BOTTOM-CENTER: Live On-Screen Keys Visualizer -->
+      <div id="keys-card" class="hud-card">
+        <div class="wasd-cluster">
+          <div class="wasd-row">
+            <div id="key-w" class="keycap">
+              <span class="k-main">W</span>
+              <span class="k-sub">FWD</span>
+            </div>
+          </div>
+          <div class="wasd-row">
+            <div id="key-a" class="keycap">
+              <span class="k-main">A</span>
+              <span class="k-sub">LEFT</span>
+            </div>
+            <div id="key-s" class="keycap">
+              <span class="k-main">S</span>
+              <span class="k-sub">BACK</span>
+            </div>
+            <div id="key-d" class="keycap">
+              <span class="k-main">D</span>
+              <span class="k-sub">RIGHT</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="action-cluster">
+          <div id="key-enter" class="keycap wide">
+            <span class="k-main">ENTER</span>
+            <span class="k-sub">USE POWER-UP</span>
+          </div>
+          <div id="key-space" class="keycap wide">
+            <span class="k-main">SPACE</span>
+            <span class="k-sub">BRAKE / DRIFT</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- BOTTOM-RIGHT: Speedometer & Current Road Grip Gauge -->
+      <div id="bottom-right-hud">
+        <div id="hud-drift-badge">DRIFTING</div>
+        <div class="hud-card telemetry-card">
+          <div>
+            <div class="speed-row">
+              <span class="panel-kicker">Speed</span>
+              <div>
+                <span id="hud-speed-val">  0</span>
+                <span class="speed-unit">KM/H</span>
+              </div>
+            </div>
+            <div class="meter-track">
+              <div id="hud-speed-fill" class="meter-fill"></div>
+            </div>
+          </div>
+
+          <div>
+            <div class="grip-header">
+              <span class="panel-kicker">Road Grip</span>
+              <span id="hud-grip-val">100%</span>
+            </div>
+            <div class="meter-track" style="margin: 4px 0">
+              <div id="hud-grip-fill" class="meter-fill"></div>
+            </div>
+            <div class="grip-footer">
+              <span id="hud-grip-surface">PAVED (100%)</span>
+              <span id="hud-grip-state">LOCKED IN</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/gameplay/sandboxMain.ts"></script>
+  </body>
+</html>
