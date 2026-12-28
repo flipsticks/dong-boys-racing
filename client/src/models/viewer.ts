@@ -1,13 +1,14 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { CAR_CATALOG, type CarId } from "@dbr/shared";
-import { createMx5, createSubaruXv, createCommodore2006, type CarRig } from "./index.js";
+import { createFestiva, createI30, createHilux, createFalconUte, createMx5, createSubaruXv, createCommodore2006, type CarRig } from "./index.js";
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color("#D8E7B8");
 scene.fog = new THREE.Fog("#D8E5B8", 110, 340);
 const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 200);
-camera.position.set(4, 2.4, -5);
+camera.position.set(5.95, 3.5, -7.36);
+camera.position.multiplyScalar(Math.max(1, .86 / camera.aspect));
 let renderer: THREE.WebGLRenderer;
 try {
   renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -26,7 +27,21 @@ const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshSta
 ground.rotation.x = -Math.PI / 2;
 scene.add(ground);
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.set(0, 0.5, 0);
+controls.target.set(0, 0.78, 0);
+const views: Record<string, number[]> = {
+  Front: [0,1.44,-6.5], Side: [9.65,1.42,0], Rear: [0,2.24,6.35], Tray: [5.8,5.48,7.25], Reset: [5.95,3.5,-7.36]
+};
+for (const [name, [x,y,z]] of Object.entries(views)) {
+  const button = document.createElement("button");
+  button.textContent = name;
+  button.onclick = () => {
+    controls.reset();
+    camera.position.set(x,y,z).multiplyScalar(Math.max(1, .86 / camera.aspect));
+    controls.target.set(0,.78,0);
+    controls.update();
+  };
+  document.querySelector("header")!.append(button);
+}
 controls.enableDamping = true;
 let rig: CarRig = createMx5("red");
 scene.add(rig.root);
@@ -48,7 +63,11 @@ function updatePaintOptions() {
 function updateCar() {
   scene.remove(rig.root);
   const id = car.value as CarId;
-  rig = id === "subaru_xv" ? createSubaruXv(paint.value) : id === "commodore_2006" ? createCommodore2006(paint.value) : createMx5(paint.value);
+  const builders: Record<string, (color: string) => CarRig> = {
+    mx5_nd: createMx5, subaru_xv: createSubaruXv, commodore_2006: createCommodore2006,
+    hilux_2020: createHilux, falcon_2012: createFalconUte, festiva_1999: createFestiva, i30_2015: createI30,
+  };
+  rig = (builders[id] ?? createMx5)(paint.value);
   scene.add(rig.root);
   updateStats();
 }
