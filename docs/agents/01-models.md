@@ -11,6 +11,28 @@
 
 ---
 
+## Git & Local Session Workflow (Important for Codex)
+
+If you're picking this up in a local session (e.g., **Codex CLI/Desktop** or another agent):
+
+- **Branch:** Work on `feat/models` (branched from `origin/main`). Never commit directly to `main` or force-push.
+  ```bash
+  git fetch origin
+  git checkout -B feat/models origin/main
+  ```
+- **Why Codex's GitHub connector returns `403`:** Collaborators already have `write` access to `flipsticks/dong-boys-racing`, **but** the ChatGPT Codex Connector GitHub App only allows writes to repos where the app is installed on the *owner's* account (`flipsticks`). Writes through the connector will fail with `403 Resource not accessible by integration`.
+- **How to work with it (recommended local workflow):**
+  1. Let the agent edit files and commit small, focused milestones locally on `feat/models`.
+  2. When ready to push, run `git push` from your **own local terminal** using your signed-in `gh`/Git credentials (verify with `gh auth status`):
+     ```bash
+     git push -u origin feat/models
+     ```
+  3. Open a Pull Request into `main` on GitHub (or with `gh pr create --base main --head feat/models`).
+- **Alternative (Codex Cloud / no local terminal):** Fork [`flipsticks/dong-boys-racing`](https://github.com/flipsticks/dong-boys-racing/fork) to your own account, push `feat/models` to your fork via Codex, and click **Compare & pull request** in GitHub's browser UI to target `flipsticks/dong-boys-racing:main`.
+- **For the agent:** If pushing returns `403`, **do not** loop or rewrite remotes — keep all commits safely on local `feat/models`, report the committed SHA(s), and ask the user to push from their terminal.
+
+---
+
 ## Mission
 
 Build the complete **low-poly flat-shaded 3D asset kit** for **Dong Boys Racing**, matching the soft sunlit matte aesthetic in [`style-reference.png`](../reference/style-reference.png) and staying well inside the **MacBook Neo** triangle & draw-call budgets.
