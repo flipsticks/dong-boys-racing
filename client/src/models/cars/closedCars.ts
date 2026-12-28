@@ -31,47 +31,162 @@ function createClosedCar(id: CarId, shape: Shape, colorId?: CarColorId): CarRig 
     return mesh;
   }
   const box = (w: number, h: number, l: number) => new THREE.BoxGeometry(w, h, l);
-  const wheelRadius = suv ? 0.37 : 0.34;
+  const wheelRadius = suv ? .35 : .337;
   const axleY = wheelRadius;
-  const bodyY = suv ? 0.85 : 0.70;
-  const bodyHeight = suv ? 0.42 : 0.35;
-  const axleZ = suv ? 1.42 : 1.59;
-  add(box(width * 0.91, bodyHeight, length * 0.96), paint, "painted_body", 0, bodyY, 0);
-  add(box(width * 0.83, 0.12, suv ? 1.1 : 1.42), paint, "hood", 0, bodyY + bodyHeight / 2 + 0.04, -length * 0.28);
-  add(box(width * 0.82, 0.11, suv ? 0.45 : 0.9), paint, "rear_deck", 0, bodyY + bodyHeight / 2 + 0.03, length * 0.39);
-  if (suv) {
-    add(box(width * 0.95, 0.18, length * 0.94), dark, "lower_cladding", 0, 0.53, 0);
-    add(box(width * 0.77, 0.10, 2.44), paint, "roof", 0, 1.50, 0.33);
-  } else {
-    add(box(width * 0.73, 0.09, 1.93), paint, "roof", 0, 1.40, -0.05);
+  const axleZ = suv ? 1.333 : 1.458;
+  const half = length / 2, w = width / 2;
+  const sill = suv ? .215 : .145;
+  const belt = suv ? 1.035 : .965;
+  const ink = new THREE.MeshStandardMaterial({color:0x131921,flatShading:true});
+  const lens = new THREE.MeshBasicMaterial({color:0xec3034});
+  const lamp = new THREE.MeshBasicMaterial({color:0xe0edfa});
+  type Point = [number,number,number];
+  const batches = new Map<THREE.Material, number[]>();
+  function face(material:THREE.Material,...pts:Point[]) {
+    if(!batches.has(material)) batches.set(material,[]);
+    const data=batches.get(material)!;
+    for(let i=2;i<pts.length;i++) data.push(...pts[0],...pts[i-1],...pts[i]);
   }
-  const glassY = suv ? 1.30 : 1.17;
-  const glassLength = suv ? 2.37 : 1.84;
-  const glassZ = suv ? 0.33 : -0.05;
-  add(box(width * 0.76, suv ? 0.38 : 0.32, glassLength), glass, "tinted_cabin", 0, glassY, glassZ);
-  const windscreen = add(box(width * 0.72, suv ? 0.41 : 0.35, 0.025), glass, "windscreen", 0, glassY, glassZ - glassLength / 2 - 0.02);
-  windscreen.rotation.x = suv ? -0.2 : -0.37;
-  for (const side of [-1, 1]) {
-    const sideName = side < 0 ? "left" : "right";
-    const sideGlass = add(box(0.025, suv ? 0.37 : 0.29, glassLength * 0.86), glass, `side_windows_${sideName}`, side * width * 0.39, glassY, glassZ);
-    sideGlass.rotation.z = side * (suv ? 0.06 : 0.13);
-    add(box(0.055, suv ? 0.37 : 0.32, 0.055), paint, `b_pillar_${sideName}`, side * width * 0.39, glassY, glassZ + 0.1);
-    add(box(0.26, 0.10, 0.20), white, `headlight_${sideName}`, side * width * 0.32, bodyY + 0.08, -length * 0.48);
-    add(box(0.36, 0.13, 0.06), tail, `wraparound_taillight_${sideName}`, side * width * 0.31, bodyY + 0.11, length * 0.48);
-    add(box(0.15, 0.09, 0.22), dark, `mirror_${sideName}`, side * width * 0.48, glassY - 0.13, glassZ - 0.54);
-    if (suv) {
-      add(box(0.045, 0.08, 2.25), dark, `roof_rail_${sideName}`, side * width * 0.32, 1.55, 0.31);
-      for (const z of [-axleZ, axleZ]) add(box(0.08, 0.43, 0.74), dark, `wheel_arch_${sideName}_${z}`, side * width * 0.47, 0.50, z);
+  // Build the lower shell as a series of cross-sections, cutting the arches
+  // into the actual silhouette so the wheels remain free to steer.
+  const arch=wheelRadius+.038;
+  const sections: number[][] = [[-half,.72,suv?.89:.765,sill+.075],
+    [-half+.095,.91,suv?.943:.819,sill+.03],[-half+.31,.976,suv?.969:.865,sill]];
+  for(const axle of [-axleZ,axleZ]){
+    const h=axle<0?(suv?.99:.917):belt+.042;
+    sections.push([axle-arch,.984,h-.022,sill]);
+    for(let k=0;k<=8;k++){
+      const a=k*Math.PI/8;
+      sections.push([axle-arch*Math.cos(a),.984+.016*Math.sin(a),
+        h+.019*Math.sin(a)-.022*Math.cos(a),axleY+arch*Math.sin(a)]);
     }
+    sections.push([axle+arch,.984,h+.022,sill]);
+    if(axle<0) sections.push([0,.969,belt,sill]);
   }
-  add(box(suv ? 0.78 : 0.91, suv ? 0.19 : 0.17, 0.035), dark, suv ? "hex_grille" : "commodore_grille", 0, bodyY - 0.04, -length * 0.485);
-  if (suv) {
-    add(box(width * 0.76, 0.09, 0.26), dark, "rear_roof_spoiler", 0, 1.54, 1.43);
-    add(box(0.04, 0.44, 0.035), paint, "hatch_seam", 0, 1.12, length * 0.48);
-  } else {
-    add(box(width * 0.75, 0.045, 0.11), paint, "rear_boot_lip", 0, 0.96, length * 0.46);
-    add(new THREE.CylinderGeometry(0.047, 0.047, 0.12, 8), alloy, "exhaust", -0.57, 0.35, length * 0.49).rotation.x = Math.PI / 2;
+  sections.push([half-.29,.98,belt+.035,sill+.034],[half-.085,.91,belt+.013,sill+.08],
+    [half,.72,belt-.015,sill+.09]);
+  for(const s of [-1,1]){
+    const p=(x:number,y:number,z:number):Point=>[s*x,y,z];
+    let prev:Point[]=[];
+    sections.forEach(([z,f,h,y],i)=>{
+      const x=w*f, base=y<axleY && Math.abs(z)<half-.29?x-.041:x;
+      const row=[p(0,h,z),p(x*.81,h+.012,z),p(x*.966,h-.047,z),
+        p(x,h-.115,z),p(base,y+(suv?.073:.025),z),p(base,y,z),p(.62,y,z)];
+      if(!i || i===sections.length-1) face(paint,...row.slice(0,6),p(0,y,z));
+      if(prev.length){
+        const vertical=Math.abs(prev[0][2]-z)<.0001;
+        for(let j=vertical?3:0;j<6;j++){
+          const mat=j===5?ink:j===4 && suv?dark:paint;
+          if(vertical && j===3) face(paint,prev[j],prev[j+1],row[j+1]);
+          else face(mat,prev[j],prev[j+1],row[j+1],row[j]);
+        }
+      }
+      prev=row;
+    });
+    // Roof centre, drip rail and shoulder follow separate curves.
+    const cabin=suv?[
+      [-1.035,1.00,.748,.99],[-.30,1.506,.637,1.017],[-.08,1.561,.648,1.028],
+      [.34,1.58,.649,1.046],[1.26,1.566,.645,1.083],[1.69,1.51,.616,1.096],[2.077,1.06,.725,1.048]
+    ]:[
+      [-1.19,.94,.789,.922],[-.427,1.382,.645,.96],[-.18,1.449,.653,.968],
+      [.28,1.47,.664,.99],[.86,1.435,.64,1.016],[1.09,1.359,.622,1.038],[1.802,1.011,.76,1.006]
+    ];
+    let last:Point[]=[];
+    cabin.forEach(([z,h,x,b],i)=>{
+      const edge=suv?.775:.822;
+      const row=[p(0,h,z),p(x-.045,h-.029,z),p(x,h-.067,z),
+        p(edge,b,z),p(edge,b-.1,z)];
+      if(i){
+        face(i===1||i===6?glass:paint,last[0],last[1],row[1],row[0]);
+        face(paint,last[1],last[2],row[2],row[1]);
+        face(i===6?paint:glass,last[2],last[3],row[3],row[2]);
+        face(paint,last[3],last[4],row[4],row[3]);
+      }
+      last=row;
+    });
+    const edge=suv?.775:.822;
+    const pillar=(i:number,span:number,mat:THREE.Material)=>{
+      const [z,h,x,b]=cabin[i];
+      face(mat,p(x+.008,h-.062,z-span),p(x+.008,h-.065,z+.025),
+        p(edge+.008,b,z+.046),p(edge+.008,b,z-span+.016));
+    };
+    pillar(3,.068,ink);
+    pillar(4,suv?.04:.11,suv?ink:paint);
+    const [az,ah,ax]=cabin[1];
+    face(paint,p(ax+.01,ah-.055,az),p(ax+.01,ah-.079,az+.05),
+      p(edge+.01,cabin[0][3],cabin[0][0]+.12),p(edge+.01,cabin[0][3],cabin[0][0]));
+    if(!suv) face(paint,p(.644,1.383,.756),p(.629,1.301,1.09),p(.834,1.028,1.17),p(.833,1.016,1.01));
+    const mirror=add(new THREE.IcosahedronGeometry(1,0),paint,'mirror',s*(w+.063),belt+.094,-.68);
+    mirror.scale.set(.137,.078,.107);
+    add(box(.196,.043,.093),ink,'mirror_stem',s*(w-.047),belt+.044,-.67);
+    for(const z of [.105,suv?1.02:1.09])
+      add(box(.039,.03,.151),suv?paint:alloy,'handle',s*w*(z<.5?.969:.99),belt-.148,z);
+    if(suv){
+      face(dark,p(.55,1.51,-.289),p(.55,1.636,-.017),p(.55,1.633,1.443),p(.55,1.49,1.69));
+      add(box(.058,.047,1.485),dark,'rail',s*.55,1.623,.715);
+      face(paint,p(0,1.518,1.66),p(.63,1.49,1.66),p(.64,1.48,1.877),p(0,1.51,1.902));
+    }
+    // A shallow wrap onto each wing keeps the lenses visible in profile.
+    // Split graphics at the bumper corner to follow the body without intersections.
+    const front=(x:number,y:number,d=0):Point=>[x,y,-1-Math.max(0,-d)];
+    const rear=(x:number,y:number,d=0):Point=>[x,y,1+Math.max(0,-d)];
+    function wrap(mat:THREE.Material,...points:Point[]){
+      const corner=w*.72;
+      for(const outer of [false,true]){
+        const polygon:Point[]=[];
+        points.forEach((a,i)=>{
+          const b=points[(i+1)%points.length];
+          if((a[0]>corner)===outer) polygon.push(a);
+          if((a[0]>corner)!==(b[0]>corner)){
+            const t=(corner-a[0])/(b[0]-a[0]);
+            polygon.push([corner,a[1]+t*(b[1]-a[1]),a[2]+t*(b[2]-a[2])]);
+          }
+        });
+        face(mat,...polygon.map(([x,y,d])=>p(x,y,Math.sign(d)*(half+.008+Math.abs(d)-1-
+          Math.max(0,x-corner)*.095/(w*.19)))));
+      }
+    }
+    if(suv){
+      wrap(ink,front(0,.842),front(.339,.842),front(.432,.737),front(.323,.574),front(0,.574));
+      wrap(alloy,front(0,.754,-.005),front(.397,.797,-.005),front(.35,.741,-.005),front(0,.701,-.005));
+      wrap(dark,front(0,.532),front(.561,.532),front(.77,.595,.104),front(.769,.286,.103),front(0,.273));
+      wrap(ink,front(0,.49,-.006),front(.38,.49,-.006),front(.47,.352,-.006),front(0,.352,-.006));
+      wrap(alloy,front(0,.349,-.008),front(.49,.349,-.008),front(.409,.294,-.008),front(0,.294,-.008));
+      wrap(ink,front(.397,.807),front(.665,.897),front(.82,.889,.249),front(.799,.68,.075),front(.469,.659));
+      wrap(lamp,front(.474,.773,-.007),front(.658,.804,-.007),front(.799,.852,.172),front(.77,.723,.056),front(.5,.706,-.007));
+      wrap(white,front(.585,.442,-.008),front(.668,.454,-.008),front(.668,.386,-.008),front(.585,.382,-.008));
+      wrap(tail,rear(.325,.991),rear(.67,1.009),rear(.825,1.005,.294),rear(.817,.797,.09),rear(.45,.765));
+      wrap(lens,rear(.35,.977,-.006),rear(.668,.992,-.006),rear(.812,.995,.069),rear(.734,.916,.024),rear(.445,.895,-.006));
+      wrap(white,rear(.471,.869,-.01),rear(.672,.89,-.01),rear(.652,.839,-.01),rear(.504,.822,-.01));
+    } else {
+      wrap(ink,front(0,.738),front(.45,.738),front(.336,.538),front(0,.538));
+      wrap(alloy,front(0,.735,-.006),front(.47,.752,-.006),front(.426,.708,-.006),front(0,.678,-.006));
+      wrap(dark,front(.433,.746),front(.695,.799),front(.861,.79,.259),front(.853,.564,.094),front(.519,.561));
+      wrap(lamp,front(.474,.729,-.006),front(.694,.765,-.006),front(.836,.758,.195),front(.835,.606,.079),front(.531,.597,-.006));
+      wrap(ink,front(0,.435),front(.396,.435),front(.479,.263),front(0,.263));
+      wrap(dark,front(.514,.429),front(.794,.429,.05),front(.756,.282,.036),front(.564,.282));
+      wrap(lamp,front(.621,.392,-.005),front(.707,.392,-.005),front(.707,.328,-.005),front(.621,.328,-.005));
+      wrap(tail,rear(.369,.888),rear(.698,.959),rear(.871,.928,.265),rear(.858,.666,.096),rear(.592,.633));
+      wrap(lens,rear(.41,.874,-.005),rear(.699,.929,-.005),rear(.858,.889,.074),rear(.81,.803,.046),rear(.498,.79,-.005));
+      wrap(white,rear(.527,.767,-.009),rear(.808,.776,.037),rear(.78,.719,.03),rear(.568,.713,-.009));
+      add(new THREE.CylinderGeometry(.049,.049,.159,8,1,true),alloy,'exhaust',-.579,.237,2.39).rotation.x=Math.PI/2;
+    }
+    wrap(dark,rear(0,suv?.51:.351),rear(.65,suv?.51:.351),rear(.8,.37,.061),rear(0,sill+.07));
+    wrap(ink,rear(0,.746),rear(.257,.746),rear(.224,.572),rear(0,.572));
+    wrap(alloy,rear(0,.711,-.004),rear(.185,.711,-.004),rear(.185,.612,-.004),rear(0,.612,-.004));
   }
+  const badge=add(new THREE.CircleGeometry(.063,10),alloy,'grille_emblem',0,suv?.734:.637,-half-.025);
+  badge.rotation.y=Math.PI;
+  if(suv) badge.scale.set(1.38,.75,1);
+  face(ink,[-.68,sill,-axleZ],[.68,sill,-axleZ],[.68,sill,axleZ],[-.68,sill,axleZ]);
+  for(const [mat,vertices] of batches){
+    mat.side=THREE.DoubleSide;
+    const geo=new THREE.BufferGeometry();
+    geo.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+    geo.computeVertexNormals();
+    add(geo,mat,'facets',0,0,0);
+  }
+  if(!suv) add(box(1.42,.039,.108),paint,"boot_lip",0,.995,2.364);
   const wheels = {} as CarRig["wheels"];
   for (const [key, side, z] of [["fl", -1, -axleZ], ["fr", 1, -axleZ], ["rl", -1, axleZ], ["rr", 1, axleZ]] as const) {
     const pivot = new THREE.Group();
@@ -79,12 +194,19 @@ function createClosedCar(id: CarId, shape: Shape, colorId?: CarColorId): CarRig 
     pivot.position.set(side * width * 0.44, axleY, z);
     root.add(pivot);
     add(new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.18, 12), dark, `tire_${key}`, 0, 0, 0, pivot).rotation.z = Math.PI / 2;
-    add(new THREE.CylinderGeometry(wheelRadius * 0.57, wheelRadius * 0.57, 0.19, 10), alloy, `alloy_${key}`, 0, 0, 0, pivot).rotation.z = Math.PI / 2;
+    const rim=add(new THREE.RingGeometry(wheelRadius*.54,wheelRadius*.64,12),alloy,'rim',side*.092,0,0,pivot);
+    rim.rotation.y=side*Math.PI/2;
+    const spokes=suv?5:7;
+    for(let i=0;i<spokes;i++){
+      const a=i*Math.PI*2/spokes;
+      const blade=add(new THREE.PlaneGeometry(suv?.082:.046,.212),alloy,'spoke',side*.094,.101*Math.cos(a),.101*Math.sin(a),pivot);
+      blade.rotation.set(a,side*Math.PI/2,0);
+    }
     wheels[key] = pivot;
   }
   const antennaPivot = new THREE.Group();
   antennaPivot.name = "antenna_pivot";
-  antennaPivot.position.set(width * 0.29, suv ? 1.57 : 0.98, suv ? 1.24 : 1.90);
+  antennaPivot.position.set(width * 0.29, suv ? 1.54 : 0.99, suv ? 1.24 : 1.90);
   root.add(antennaPivot);
   add(new THREE.CylinderGeometry(0.012, 0.018, 0.66, 5), dark, "antenna_whip", 0, 0.33, 0, antennaPivot);
   add(new THREE.IcosahedronGeometry(0.058, 0), tip, "antenna_tip", 0, 0.69, 0, antennaPivot);
