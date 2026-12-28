@@ -28,18 +28,18 @@ import { createBelvoirPlayableWorld } from "./belvoirWorld";
 
 const RC_CAR_SCALE = 0.25;
 
-/** Fast brushless RC physics for 0.25x cars on 1:1 Belvoir Park (~50 km/h real RC, ~30-35s laps). */
+/** High-energy brushless RC physics (+25% speed: 17.5 m/s ≈ 63 km/h real RC, ~24-28s laps). */
 const RC_PHYSICS_PARAMS: Partial<PhysicsParams> = {
   entityScale: RC_CAR_SCALE,
   carRadius: 0.38,
-  baseTopSpeed: 14.0,
-  baseAcceleration: 11.8,
-  brakeDeceleration: 21.0,
-  maxReverseSpeed: 5.8,
-  coastDeceleration: 4.8,
-  baseSteerRate: 2.55,
-  lateralGrip: 10.5,
-  hopImpulse: 1.85,
+  baseTopSpeed: 17.5,
+  baseAcceleration: 14.8,
+  brakeDeceleration: 26.0,
+  maxReverseSpeed: 7.2,
+  coastDeceleration: 6.0,
+  baseSteerRate: 2.65,
+  lateralGrip: 10.8,
+  hopImpulse: 1.9,
   gravity: 16.5,
   hudKmhScale: 3.6,
 };
@@ -212,11 +212,48 @@ function bootBelvoirGame(): void {
   if (wpParam !== null && Number.isFinite(Number(wpParam))) {
     jumpToWaypoint(Math.floor(Number(wpParam)));
   }
-  const demoMode = searchParams.get("demo"); // optional QA preview: "brake" | "reverse" | "powerups"
+  const demoMode = searchParams.get("demo"); // optional QA preview: "brake" | "reverse" | "thong_slam" | "shield1" | "shield2" | "snag"
+  const shieldStyleParam: "startrek" | "silhouette" =
+    demoMode === "shield2" ? "silhouette" : "startrek";
+  for (const { rig } of carRigs.values()) {
+    rig.shieldStyle = shieldStyleParam;
+  }
   if (demoMode) {
     sim.countdownSec = 0;
     sim.countdownStage = 0;
     sim.aiEnabled = false;
+    if (demoMode === "snag") {
+      // Spawn a Bunnings Snag cleanly on open asphalt to the front-left of the player car
+      const p = sim.player;
+      const fx = -Math.sin(p.yaw);
+      const fz = -Math.cos(p.yaw);
+      const rx = Math.cos(p.yaw);
+      const rz = -Math.sin(p.yaw);
+      const sx = p.x + fx * 1.15 - rx * 0.95;
+      const sz = p.z + fz * 1.15 - rz * 0.95;
+      sim.hazards.push({
+        id: "demo_snag_bread",
+        powerUpId: "safety_cone",
+        variant: "snag_bread",
+        ownerId: "demo",
+        targetId: null,
+        x: sx,
+        y: sim.world.getHeightAt(sx, sz),
+        z: sz,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        yaw: p.yaw + 0.4,
+        ageSec: 0.5,
+        radius: 0.95 * RC_CAR_SCALE,
+        ttlSec: 99,
+        armDelaySec: 0,
+        phase: "travel",
+        lockTimerSec: 0,
+        warnedTarget: false,
+        waypointIndex: p.waypointIndex,
+      });
+    }
   }
 
   // 4. 7-Car Model Selector dropdown
@@ -464,11 +501,10 @@ function bootBelvoirGame(): void {
         car.braking = false;
         car.reversing = true;
       }
-    } else if (demoMode === "thong") {
+    } else if (demoMode === "thong" || demoMode === "thong_slam") {
       sim.player.thongActiveSec = 3.5;
-      sim.player.thongSwingPos = 0.25;
-    } else if (demoMode === "shield") {
-      sim.player.sunblockSprayAnimSec = 0.45;
+      sim.player.thongSwingPos = demoMode === "thong_slam" ? 1.0 : 0.25;
+    } else if (demoMode === "shield" || demoMode === "shield1" || demoMode === "shield2") {
       if (!sim.player.activeBuffs.some((b) => b.id === "poly_shield")) {
         sim.player.activeBuffs.push({ id: "poly_shield", remainingSec: 4 });
       }
@@ -478,11 +514,12 @@ function bootBelvoirGame(): void {
     for (const car of sim.cars) {
       const entry = carRigs.get(car.id);
       if (entry) {
+        entry.rig.shieldStyle = shieldStyleParam;
         updateCarRigVisuals(entry.rig, car, frameDt, totalTimeSec, alpha);
         const hasShield = car.activeBuffs.some((b) => b.id === "poly_shield");
         if (hasShield) anyShieldActive = true;
         entry.rig.root.traverse((o) => {
-          if (o instanceof THREE.Mesh && o !== entry.rig.blobShadow) {
+          if (o instanceof THREE.Mesh && o !== entry.rig.blobShadow && o.parent !== entry.rig.starTrekShieldGroup) {
             if (hasShield) o.layers.enable(SUNSCREEN_LAYER);
             else o.layers.disable(SUNSCREEN_LAYER);
           }

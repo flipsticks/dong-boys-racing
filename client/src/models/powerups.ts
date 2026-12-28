@@ -82,22 +82,44 @@ export function magpie(scale=1){
 
 export function snagBread(){
   const g=group("snag_bread"), bread=group("bread_group",g,0,.04);
+  const onionTones=[0x8c3b11,0xb95f1c,0xe59732,0xf3be59];
   for(const side of [-1,1]){
     const h=group(side<0?"bread_left":"bread_right",bread,0,.08);
     h.rotation.z=side*.68;
     box(h,0xc8752d,[side*.4,0,0],[.8,.117,1.538]);
     box(h,0xffedc5,[side*.367,.013,0],[.734,.134,1.403]);
-    for(let j=0;j<4;j++){
-      const z=-.558+.324*j,x=side*(.25+.097*(j%2));
-      const c=j%2?0x994114:0xe99b35;
-      face(h,c,[x-.114,.094,z],[x-.041,.137,z+.122],[x+.087,.132,z+.151],[x+.09,.122,z+.098],[x-.022,.124,z+.067]);
-      face(h,c,[x+.085,.131,z+.15],[x+.168,.088,z+.057],[x+.088,.12,z+.083]);
+    // Generous bed of caramelised onion ribbons heaped across both halves of the bread!
+    for(let j=0;j<10;j++){
+      const z=-.61+.132*j;
+      const x=side*(.11+.24*((j*37)%10)/10);
+      const c=onionTones[j%onionTones.length];
+      const w=.12+.04*(j%2);
+      const len=.16+.05*((j+1)%2);
+      face(h,c,[x-w*.6,.092,z-len*.3],[x-.02,.152,z+len*.25],[x+w*.7,.146,z+len*.55],[x+w*.55,.118,z-.08]);
+      face(h,onionTones[(j+2)%onionTones.length],[x-.02,.152,z+len*.25],[x+w*.7,.146,z+len*.55],[x+w*1.05,.096,z+len*.2],[x+w*.45,.122,z-.02]);
+    }
+    // Thick caramelised onion strands spilling down the centre crease
+    for(let j=0;j<6;j++){
+      const z=-.52+.205*j;
+      const x=side*(.05+.05*(j%2));
+      const c=onionTones[(j+1)%onionTones.length];
+      face(h,c,[x-.05,.10,z-.06],[x+.06,.165,z+.05],[x+.09,.155,z+.18],[x-.02,.11,z+.14]);
     }
   }
-  for(const side of [-1,1])for(let j=0;j<4;j++){
-    const x=side*(.84+.104*(j%2)),z=-.48+j*.297;
-    face(g,0xc96d23,[x,.018,z],[x+.11,.042,z+.11],[x+.14,.01,z+.054],[x+.032,.012,z-.041]);
-    face(g,0xefad52,[x+.11,.042,z+.11],[x+.14,.01,z+.054],[x+.208,.012,z-.023],[x+.185,.025,z-.04]);
+  // Wider ring of spilled caramelised onions & oil-slick strips on the asphalt around the bread (visual flair outside bread hitbox)
+  const spillCount=22;
+  for(let k=0;k<spillCount;k++){
+    const angle=(k/spillCount)*Math.PI*2 + (k%3)*.14;
+    const dist=.92 + (k%4)*.24;
+    const x=Math.cos(angle)*dist;
+    const z=Math.sin(angle)*(dist*1.12);
+    const ca=Math.cos(angle+1.1), sa=Math.sin(angle+1.1);
+    const l=.16+(k%3)*.045, w=.055+(k%2)*.02;
+    const pt=(u:number,v:number,y:number):V=>[x+u*ca-v*sa, y, z+u*sa+v*ca];
+    const c1=onionTones[k%onionTones.length];
+    const c2=onionTones[(k+2)%onionTones.length];
+    face(g,c1,pt(-l,-w,.018),pt(0,-w*.4,.044),pt(l*.9,-w*.8,.02),pt(l*.85,w*.4,.018),pt(0,w*.8,.042),pt(-l*.95,w*.6,.018));
+    face(g,c2,pt(-l*.45,-w*.9,.024),pt(l*.35,0,.048),pt(l*.95,w*.65,.022),pt(l*.2,w*.95,.026));
   }
   return finish(g);
 }

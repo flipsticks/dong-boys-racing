@@ -37,6 +37,10 @@ export interface GameplayCarRig {
   flameGroup: THREE.Group;
   fizzStreamGroup: THREE.Group;
   thongPivot: THREE.Group;
+  starTrekShieldGroup?: THREE.Group;
+  starTrekShieldMat?: THREE.ShaderMaterial;
+  /** Toggle between "startrek" (Option 1 body-hugging Fresnel skin) and "silhouette" (Option 2 outline glow only). */
+  shieldStyle?: "startrek" | "silhouette" | "sphere";
   carEffects?: CarRig["effects"];
   // Antenna damped spring state
   antennaVelX: number;
@@ -647,11 +651,11 @@ function createPowerUpAttachments(
   fizzStreamGroup.visible = false;
   bodyGroup.add(fizzStreamGroup);
 
-  // Giant Classic Aussie Double-Plugger Thong mounted at front nose (body-matched complementary sole!)
+  // Giant Classic Aussie Double-Plugger Thong mounted at front nose (body-matched complementary sole, zero floor clip!)
   const thongPivot = useDetailedModels
     ? createDetailedThong(bodyHex ?? "#C92A2A")
     : createAussieThongMesh();
-  thongPivot.position.set(0, 0.88, frontZ - 0.32);
+  thongPivot.position.set(0, useDetailedModels ? 0.34 : 0.88, frontZ - (useDetailedModels ? 0.18 : 0.32));
   thongPivot.visible = false;
   bodyGroup.add(thongPivot);
 
@@ -710,6 +714,67 @@ export function wrapModelAsGameplayCarRig(
     }
   });
 
+  // Star Trek body-hugging deflector shield skin (tightly wraps the exact car body meshes, zero offset sphere!)
+  const starTrekShieldMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.FrontSide,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uTime: { value: 0 },
+    },
+    vertexShader: `
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      varying vec3 vLocalPos;
+      void main() {
+        vLocalPos = position;
+        vec3 inflated = position + normalize(normal) * 0.036;
+        vec4 mvPos = modelViewMatrix * vec4(inflated, 1.0);
+        vNormalView = normalize(normalMatrix * normal);
+        vViewDir = normalize(-mvPos.xyz);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      varying vec3 vLocalPos;
+      void main() {
+        float ndotv = abs(dot(normalize(vNormalView), normalize(vViewDir)));
+        float fresnel = pow(1.0 - ndotv, 1.85);
+        // Subtle travelling Star Trek deflector energy ripple across the body panels
+        float wave = 0.5 + 0.5 * sin(vLocalPos.z * 5.2 - uTime * 5.5 + vLocalPos.y * 3.0);
+        float scan = pow(wave, 3.0) * 0.42;
+        float hexGrid = 0.5 + 0.5 * sin(vLocalPos.x * 18.0) * sin(vLocalPos.z * 18.0);
+        vec3 gold = vec3(1.0, 0.84, 0.34);
+        vec3 cyan = vec3(0.45, 0.92, 1.0);
+        vec3 col = mix(gold, cyan, 0.38 + 0.32 * fresnel + 0.2 * wave);
+        float alpha = clamp(0.11 + fresnel * 0.78 + scan * (0.28 + 0.35 * fresnel) + hexGrid * fresnel * 0.16, 0.0, 0.92);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+
+  const starTrekShieldGroup = new THREE.Group();
+  starTrekShieldGroup.name = "startrek_body_shield";
+  const carMeshesToWrap: THREE.Mesh[] = [];
+  bodyGroup.traverse((obj) => {
+    if (obj instanceof THREE.Mesh && obj !== model.blobShadow && !obj.name.includes("antenna")) {
+      carMeshesToWrap.push(obj);
+    }
+  });
+  for (const src of carMeshesToWrap) {
+    const clone = new THREE.Mesh(src.geometry, starTrekShieldMat);
+    clone.position.copy(src.position);
+    clone.rotation.copy(src.rotation);
+    clone.scale.copy(src.scale);
+    starTrekShieldGroup.add(clone);
+  }
+  starTrekShieldGroup.visible = false;
+  bodyGroup.add(starTrekShieldGroup);
+
   const halfLen = carLength * 0.5;
   const attachments = createPowerUpAttachments(root, bodyGroup, -halfLen, halfLen + 0.05, bodyHex, true);
 
@@ -722,6 +787,9 @@ export function wrapModelAsGameplayCarRig(
     antennaPivot: model.antennaPivot,
     blobShadow: model.blobShadow,
     ...attachments,
+    starTrekShieldGroup,
+    starTrekShieldMat,
+    shieldStyle: "startrek",
     carEffects: model.effects,
     antennaVelX: 0,
     antennaVelZ: 0,
@@ -831,13 +899,20 @@ export function updateCarRigVisuals(
     rig.sunscreenMistCone.scale.set(mistPulse, mistPulse, 0.95 + Math.cos(timeSec * 36) * 0.15);
   }
 
-  // Protection shell only appears once the spray wind-up completes and shield is active
-  rig.shieldMesh.visible = hasShield;
-  if (hasShield) {
+  // Protection shield: Star Trek tight body-hugging aura (no offset sphere for real cars!)
+  const style = rig.shieldStyle ?? "sphere";
+  rig.shieldMesh.visible = hasShield && style === "sphere";
+  if (rig.shieldMesh.visible) {
     rig.shieldMesh.rotation.y = timeSec * 1.15;
     rig.shieldMesh.rotation.x = Math.sin(timeSec * 1.9) * 0.2;
     const pulse = 1.0 + Math.sin(timeSec * 7) * 0.028;
     rig.shieldMesh.scale.setScalar(pulse);
+  }
+  if (rig.starTrekShieldGroup && rig.starTrekShieldMat) {
+    rig.starTrekShieldGroup.visible = hasShield && style === "startrek";
+    if (rig.starTrekShieldGroup.visible) {
+      rig.starTrekShieldMat.uniforms.uTime.value = timeSec;
+    }
   }
 
   // Solo-style Yellow Lemonade Soda Can — Attempt 3: snappy 0.55s Hero Waterfall Arc Pour -> immediate boost!
@@ -880,23 +955,26 @@ export function updateCarRigVisuals(
     rig.sodaPourStream.visible = false;
   }
 
-  // Giant Aussie Double-Plugger Thong — manual control (raised overhead at 0 -> slammed flat at 1!)
+  // Giant Aussie Double-Plugger Thong — manual control (raised overhead at 0 -> slammed flat parallel to floor at 1!)
   const thongActive = car.thongActiveSec > 0;
   rig.thongPivot.visible = thongActive;
   if (thongActive) {
     const elapsed = 4.5 - car.thongActiveSec;
     const growIn = Math.min(1, elapsed / 0.22);
     const shrinkOut = Math.min(1, car.thongActiveSec / 0.22);
-    const giantScale = Math.max(0.1, Math.min(growIn, shrinkOut) * 1.48);
+    const isRealCar = rig.starTrekShieldGroup !== undefined;
+    const giantScale = Math.max(0.1, Math.min(growIn, shrinkOut) * (isRealCar ? 1.28 : 1.48));
     rig.thongPivot.scale.setScalar(giantScale);
 
-    // Map car.thongSwingPos (0 = cocked high overhead +1.38 rad, 1 = slammed flat -0.28 rad)
+    // Map car.thongSwingPos: 0 = cocked high overhead (+1.35 rad), 1 = slammed flat (+0.03 rad, ZERO floor clipping!)
     const swing = car.thongSwingPos;
     const eased = swing * swing * (3 - 2 * swing);
-    const idleBob = swing < 0.1 ? Math.sin(timeSec * 8) * 0.06 : 0;
-    const pinQuiver = car.thongScoopedVictimId ? Math.sin(timeSec * 52) * 0.05 : 0;
-    const pitch = 1.38 - eased * 1.66 + idleBob + pinQuiver;
-    rig.thongPivot.rotation.set(pitch, 0, Math.sin(timeSec * 6) * 0.05);
+    const idleBob = swing < 0.1 ? Math.sin(timeSec * 8) * 0.05 : 0;
+    const pinQuiver = car.thongScoopedVictimId ? Math.sin(timeSec * 52) * 0.03 : 0;
+    const pitch = isRealCar
+      ? Math.max(0.03, 1.35 - eased * 1.32 + idleBob + pinQuiver)
+      : 1.38 - eased * 1.66 + idleBob + pinQuiver;
+    rig.thongPivot.rotation.set(pitch, 0, Math.sin(timeSec * 6) * 0.04);
   }
 
   // Live reactive rear brake lights, pulsing drift taillights, reverse lamps & HiLux hinged filler cap

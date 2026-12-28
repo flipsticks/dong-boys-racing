@@ -21,10 +21,16 @@ const KERB_WIDTH = 0.34;
 const KERB_HEIGHT = 0.075;
 const CONE_OFFSET = RC_TRACK_HALF_WIDTH + KERB_WIDTH + 0.08;
 
-/** Distance from point (px, pz) to closed waypoint loop centerline. */
-function distanceToTrackCenterline(px: number, pz: number, waypoints: readonly TrackWaypoint[]): number {
+/** Distance and signed lateral offset from point (px, pz) to closed waypoint loop centerline. */
+function projectOntoTrackCenterline(
+  px: number,
+  pz: number,
+  waypoints: readonly TrackWaypoint[]
+): { dist: number; wpIdx: number; signedLateral: number } {
   const n = waypoints.length;
   let minDistSq = Infinity;
+  let bestWp = 0;
+  let bestSigned = 0;
   for (let i = 0; i < n; i++) {
     const a = waypoints[i];
     const b = waypoints[(i + 1) % n];
@@ -37,9 +43,61 @@ function distanceToTrackCenterline(px: number, pz: number, waypoints: readonly T
     const dx = px - cx;
     const dz = pz - cz;
     const d2 = dx * dx + dz * dz;
-    if (d2 < minDistSq) minDistSq = d2;
+    if (d2 < minDistSq) {
+      minDistSq = d2;
+      bestWp = i;
+      const len = Math.sqrt(lenSq);
+      // Right-hand normal of clockwise loop (points toward inside of loop!)
+      const rx = -abz / len;
+      const rz = abx / len;
+      bestSigned = dx * rx + dz * rz;
+    }
   }
-  return Math.sqrt(minDistSq);
+  return { dist: Math.sqrt(minDistSq), wpIdx: bestWp, signedLateral: bestSigned };
+}
+
+function distanceToTrackCenterline(px: number, pz: number, waypoints: readonly TrackWaypoint[]): number {
+  return projectOntoTrackCenterline(px, pz, waypoints).dist;
+}
+
+/**
+ * Multi-surface Belvoir Park track layout matching the real park zones:
+ *  - North lakeside promenade & West BBQ/Monolith straight: Bitumen (100% grip — Speed domain)
+ *  - Stage 1 East Playground sweep (wp 46..81): SPLIT-LINE CORNER — Loose Sand inside apex (Handling shortcut) vs Bitumen outside!
+ *  - South Open Playground loop (wp 82..119): Full-width Packed Dirt rally sector!
+ *  - West Liberty Swing sweep (wp 120..137): SPLIT-LINE CORNER — Packed Dirt inside apex vs Bitumen outside!
+ */
+export function getTrackSurfaceForSegment(wpIdx: number, signedLateral: number): SurfaceType {
+  // Split-Line Corner #1: Stage 1 East Playground (Loose Sand inside right half, Bitumen outside left half)
+  if (wpIdx >= 46 && wpIdx <= 81) {
+    return signedLateral > 0.05 ? "sand_playground" : "path_paved";
+  }
+  // South Open Playground full-width Packed Dirt rally section
+  if (wpIdx >= 82 && wpIdx <= 119) {
+    return "path_dirt";
+  }
+  // Split-Line Corner #2: West Liberty Swing sweep (Packed Dirt inside apex, Bitumen outside)
+  if (wpIdx >= 120 && wpIdx <= 137) {
+    return signedLateral > 0.05 ? "path_dirt" : "path_paved";
+  }
+  return "path_paved";
+}
+
+const SURFACE_CODE_OUTSIDE = 0;
+const SURFACE_CODE_BITUMEN = 1;
+const SURFACE_CODE_DIRT = 2;
+const SURFACE_CODE_SAND = 3;
+
+function surfaceToGridCode(s: SurfaceType): number {
+  if (s === "path_dirt") return SURFACE_CODE_DIRT;
+  if (s === "sand_playground") return SURFACE_CODE_SAND;
+  return SURFACE_CODE_BITUMEN;
+}
+
+function gridCodeToSurface(code: number): SurfaceType {
+  if (code === SURFACE_CODE_DIRT) return "path_dirt";
+  if (code === SURFACE_CODE_SAND) return "sand_playground";
+  return "path_paved";
 }
 
 function createCheckeredBannerTexture(): THREE.CanvasTexture {
@@ -100,11 +158,11 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
   const baseTrack = builtMap.track;
   const n = baseTrack.waypoints.length;
 
-  // Update waypoint halfWidth to match the RC packed road inside the witch's hats
-  const waypoints: TrackWaypoint[] = baseTrack.waypoints.map((w) => ({
+  // Update waypoint halfWidth and surface type to match Belvoir Park's Bitumen/Dirt/Sand layout
+  const waypoints: TrackWaypoint[] = baseTrack.waypoints.map((w, idx) => ({
     ...w,
     halfWidth: RC_TRACK_HALF_WIDTH,
-    surface: "path_paved",
+    surface: getTrackSurfaceForSegment(idx, 0),
   }));
 
   // Compute smooth right-normal at every waypoint
@@ -198,7 +256,7 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
     return bestIdx;
   }
 
-  // Pre-rasterize track-ribbon distance onto a 0.5m grid for O(1) runtime surface checks!
+  // Pre-rasterize track surface (Bitumen / Packed Dirt / Loose Sand / Outside) onto a 0.5m grid for O(1) lookups!
   const gridMinX = Math.floor(track.bounds.minX) - 4;
   const gridMaxX = Math.ceil(track.bounds.maxX) + 4;
   const gridMinZ = Math.floor(track.bounds.minZ) - 4;
@@ -206,26 +264,32 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
   const gridStep = 0.5;
   const gridCols = Math.floor((gridMaxX - gridMinX) / gridStep) + 1;
   const gridRows = Math.floor((gridMaxZ - gridMinZ) / gridStep) + 1;
-  const insideTrackGrid = new Uint8Array(gridCols * gridRows);
+  const trackSurfaceGrid = new Uint8Array(gridCols * gridRows);
   const insideThreshold = RC_TRACK_HALF_WIDTH + KERB_WIDTH * 0.75;
 
   for (let rz = 0; rz < gridRows; rz++) {
     const z = gridMinZ + rz * gridStep;
     for (let cx = 0; cx < gridCols; cx++) {
       const x = gridMinX + cx * gridStep;
-      if (distanceToTrackCenterline(x, z, waypoints) <= insideThreshold) {
-        insideTrackGrid[rz * gridCols + cx] = 1;
+      const proj = projectOntoTrackCenterline(x, z, waypoints);
+      if (proj.dist <= insideThreshold) {
+        const surf = getTrackSurfaceForSegment(proj.wpIdx, proj.signedLateral);
+        trackSurfaceGrid[rz * gridCols + cx] = surfaceToGridCode(surf);
       }
     }
   }
 
-  function isInsideWitchHats(x: number, z: number): boolean {
+  function getTrackGridCode(x: number, z: number): number {
     const cx = Math.round((x - gridMinX) / gridStep);
     const cz = Math.round((z - gridMinZ) / gridStep);
     if (cx >= 0 && cx < gridCols && cz >= 0 && cz < gridRows) {
-      return insideTrackGrid[cz * gridCols + cx] === 1;
+      return trackSurfaceGrid[cz * gridCols + cx];
     }
-    return distanceToTrackCenterline(x, z, waypoints) <= insideThreshold;
+    const proj = projectOntoTrackCenterline(x, z, waypoints);
+    if (proj.dist <= insideThreshold) {
+      return surfaceToGridCode(getTrackSurfaceForSegment(proj.wpIdx, proj.signedLateral));
+    }
+    return SURFACE_CODE_OUTSIDE;
   }
 
   const worldData: ProvingGroundData = {
@@ -236,15 +300,16 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
     getSurfaceAt(x: number, z: number): SurfaceType {
       const baseSurf = builtMap.getSurfaceAt(x, z);
       if (baseSurf === "water_oob") return "water_oob";
-      // Everything inside the witch's hats & kerbs is fast, clean paved RC surface!
-      if (isInsideWitchHats(x, z)) return "path_paved";
+      // Inside the witch's hats & kerbs: exact Bitumen / Packed Dirt / Loose Sand surface!
+      const code = getTrackGridCode(x, z);
+      if (code !== SURFACE_CODE_OUTSIDE) return gridCodeToSurface(code);
       // Outside the witch's hats: thick grass slowdown (preserve sand if in playground pit)
       if (baseSurf === "sand_playground") return "sand_playground";
       return "grass";
     },
     getHeightAt(x: number, z: number): number {
       const baseY = builtMap.getGroundHeightAt(x, z);
-      return isInsideWitchHats(x, z) ? baseY + ROAD_LIFT : baseY;
+      return getTrackGridCode(x, z) !== SURFACE_CODE_OUTSIDE ? baseY + ROAD_LIFT : baseY;
     },
     getNearestRespawn(x: number, z: number) {
       const r = builtMap.getNearestRespawn(x, z);
@@ -261,45 +326,76 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
   overlayGroup.name = "belvoir_rc_track_overlay";
   const disposables: Array<{ dispose(): void }> = [];
 
-  // 1. Continuous Packed Paved Track Strip Mesh (±RC_TRACK_HALF_WIDTH)
+  // 1. Multi-Surface Track Strip Mesh (Bitumen / Packed Dirt / Loose Sand + crisp Split-Line seams!)
   {
     const roadPositions: number[] = [];
-    const roadIndices: number[] = [];
-    const subCols = 4; // 5 cross-section vertices for smooth terrain conformity
-    const stride = subCols + 1;
+    const roadColors: number[] = [];
+    const subCols = 6; // 6 quads across width (3 left half, 3 right half for sharp split-line corner seam!)
 
-    for (let i = 0; i <= n; i++) {
-      const idx = i % n;
-      const curr = waypoints[idx];
-      const norm = normals[idx];
-      for (let c = 0; c <= subCols; c++) {
-        const u = (c / subCols) * 2 - 1; // -1..+1
-        const px = curr.x + norm.rx * (RC_TRACK_HALF_WIDTH * u);
-        const pz = curr.z + norm.rz * (RC_TRACK_HALF_WIDTH * u);
-        const py = builtMap.getGroundHeightAt(px, pz) + ROAD_LIFT;
-        roadPositions.push(px, py, pz);
-      }
-    }
+    const colBitumen = new THREE.Color("#525B66");
+    const colBitumenAlt = new THREE.Color("#4C5560");
+    const colDirt = new THREE.Color("#A87C4F");
+    const colDirtAlt = new THREE.Color("#9B7045");
+    const colSand = new THREE.Color("#DFC186");
+    const colSandAlt = new THREE.Color("#D4B476");
+
+    const colorForSurface = (surf: SurfaceType, segIdx: number, colIdx: number): THREE.Color => {
+      const alt = (segIdx + colIdx) % 2 === 0;
+      if (surf === "path_dirt") return alt ? colDirt : colDirtAlt;
+      if (surf === "sand_playground") return alt ? colSand : colSandAlt;
+      return alt ? colBitumen : colBitumenAlt;
+    };
+
+    const pushVert = (x: number, y: number, z: number, c: THREE.Color) => {
+      roadPositions.push(x, y, z);
+      roadColors.push(c.r, c.g, c.b);
+    };
 
     for (let i = 0; i < n; i++) {
-      const rowA = i * stride;
-      const rowB = (i + 1) * stride;
+      const a = waypoints[i];
+      const b = waypoints[(i + 1) % n];
+      const na = normals[i];
+      const nb = normals[(i + 1) % n];
+
       for (let c = 0; c < subCols; c++) {
-        const a0 = rowA + c;
-        const a1 = rowA + c + 1;
-        const b0 = rowB + c;
-        const b1 = rowB + c + 1;
-        roadIndices.push(a0, a1, b0, a1, b1, b0);
+        const u0 = (c / subCols) * 2 - 1;
+        const u1 = ((c + 1) / subCols) * 2 - 1;
+        const uMid = (u0 + u1) * 0.5;
+        const surf = getTrackSurfaceForSegment(i, uMid * RC_TRACK_HALF_WIDTH);
+        const col = colorForSurface(surf, i, c);
+
+        const a0x = a.x + na.rx * (RC_TRACK_HALF_WIDTH * u0);
+        const a0z = a.z + na.rz * (RC_TRACK_HALF_WIDTH * u0);
+        const a1x = a.x + na.rx * (RC_TRACK_HALF_WIDTH * u1);
+        const a1z = a.z + na.rz * (RC_TRACK_HALF_WIDTH * u1);
+
+        const b0x = b.x + nb.rx * (RC_TRACK_HALF_WIDTH * u0);
+        const b0z = b.z + nb.rz * (RC_TRACK_HALF_WIDTH * u0);
+        const b1x = b.x + nb.rx * (RC_TRACK_HALF_WIDTH * u1);
+        const b1z = b.z + nb.rz * (RC_TRACK_HALF_WIDTH * u1);
+
+        const a0y = builtMap.getGroundHeightAt(a0x, a0z) + ROAD_LIFT;
+        const a1y = builtMap.getGroundHeightAt(a1x, a1z) + ROAD_LIFT;
+        const b0y = builtMap.getGroundHeightAt(b0x, b0z) + ROAD_LIFT;
+        const b1y = builtMap.getGroundHeightAt(b1x, b1z) + ROAD_LIFT;
+
+        pushVert(a0x, a0y, a0z, col);
+        pushVert(a1x, a1y, a1z, col);
+        pushVert(b0x, b0y, b0z, col);
+
+        pushVert(a1x, a1y, a1z, col);
+        pushVert(b1x, b1y, b1z, col);
+        pushVert(b0x, b0y, b0z, col);
       }
     }
 
     const roadGeo = new THREE.BufferGeometry();
     roadGeo.setAttribute("position", new THREE.Float32BufferAttribute(roadPositions, 3));
-    roadGeo.setIndex(roadIndices);
+    roadGeo.setAttribute("color", new THREE.Float32BufferAttribute(roadColors, 3));
     roadGeo.computeVertexNormals();
 
     const roadMat = new THREE.MeshStandardMaterial({
-      color: "#525B66",
+      vertexColors: true,
       flatShading: true,
       roughness: 0.9,
       metalness: 0.02,

@@ -49,14 +49,23 @@ export function stepVehicle(
   const startVx = car.vx;
   const startVz = car.vz;
 
-  // 1. Sample current ground surface, elevation & road grip
+  // 1. Sample current ground surface, elevation & Handling-mitigated road grip
   const surface = world.getSurfaceAt(car.x, car.z);
   const groundY = world.getHeightAt(car.x, car.z);
   const isGrounded = car.y <= groundY + 0.12;
   const surfProps = SURFACE_PROPERTIES[surface];
+
+  // Higher Handling stat cuts low-grip surface speed, accel & traction penalties by up to 65%!
+  const handlingNorm = clamp((mult.handling - 0.74) / (1.25 - 0.74), 0, 1);
+  const gripMitigation = handlingNorm * 0.65;
+  const effectiveSurfaceGrip =
+    surface === "water_oob"
+      ? surfProps.grip
+      : 1.0 - (1.0 - surfProps.grip) * (1.0 - gripMitigation * 0.75);
+
   car.surface = surface;
   car.surfaceLabel = surfProps.label;
-  car.roadGrip = surfProps.grip;
+  car.roadGrip = effectiveSurfaceGrip;
 
   // 2. Tick active buffs & boost timers
   for (let i = car.activeBuffs.length - 1; i >= 0; i--) {
@@ -100,31 +109,39 @@ export function stepVehicle(
   let vLateral = car.vx * rx + car.vz * rz;
 
   const isBoosting = car.boostSec > 0;
-  const isOffRoadSurface = surface === "grass" || surface === "sand_playground";
-  if (isOffRoadSurface && !isBoosting) {
+  // Off-track thick grass uses the 0.40s grace delay; on-track dirt & sand apply Handling-mitigated grip immediately
+  const isDelayedGrass = surface === "grass";
+  if (isDelayedGrass && !isBoosting) {
     car.offTrackSec += dt;
   } else {
     car.offTrackSec = Math.max(0, car.offTrackSec - dt * 4.5);
   }
 
-  // Mild off-track slowdown kicks in smoothly after a ~0.4s grace delay on thick grass/sand
   const OFF_TRACK_DELAY_SEC = 0.4;
   const OFF_TRACK_RAMP_SEC = 0.45;
-  let surfaceSpeedMult = surfProps.speedMultiplier;
-  let surfaceDragMult = surfProps.dragMultiplier;
+  const mitigatedSpeedTarget = 1.0 - (1.0 - surfProps.speedMultiplier) * (1.0 - gripMitigation);
+  const mitigatedAccelTarget = 1.0 - (1.0 - surfProps.accelMultiplier) * (1.0 - gripMitigation);
+  const mitigatedDragTarget = 1.0 + (surfProps.dragMultiplier - 1.0) * (1.0 - gripMitigation);
+
+  let surfaceSpeedMult = mitigatedSpeedTarget;
+  let surfaceAccelMult = mitigatedAccelTarget;
+  let surfaceDragMult = mitigatedDragTarget;
+
   if (isBoosting) {
-    // Boosting ignores off-road grass/sand slowdown!
-    surfaceSpeedMult = Math.max(1.0, surfProps.speedMultiplier);
+    // Boosting powers cleanly over low-grip dirt, sand & grass!
+    surfaceSpeedMult = Math.max(1.0, mitigatedSpeedTarget);
+    surfaceAccelMult = Math.max(1.0, mitigatedAccelTarget);
     surfaceDragMult = 1.0;
-  } else if (isOffRoadSurface) {
+  } else if (isDelayedGrass) {
     const slowFactor = clamp((car.offTrackSec - OFF_TRACK_DELAY_SEC) / OFF_TRACK_RAMP_SEC, 0, 1);
-    surfaceSpeedMult = 1.0 + (surfProps.speedMultiplier - 1.0) * slowFactor;
-    surfaceDragMult = 1.0 + (surfProps.dragMultiplier - 1.0) * slowFactor;
+    surfaceSpeedMult = 1.0 + (mitigatedSpeedTarget - 1.0) * slowFactor;
+    surfaceAccelMult = 1.0 + (mitigatedAccelTarget - 1.0) * slowFactor;
+    surfaceDragMult = 1.0 + (mitigatedDragTarget - 1.0) * slowFactor;
   }
 
   const maxForwardSpeed =
     params.baseTopSpeed * mult.topSpeed * surfaceSpeedMult * (isBoosting ? car.boostMult : 1.0);
-  const accelRate = params.baseAcceleration * mult.acceleration;
+  const accelRate = params.baseAcceleration * mult.acceleration * surfaceAccelMult;
 
   const steerInput = clamp(input.steer, -1, 1);
   const throttle = clamp(input.throttle, 0, 1);
@@ -265,7 +282,7 @@ export function stepVehicle(
         speedNorm *
         highSpeedStability *
         reverseSign *
-        (0.55 + 0.45 * surfProps.grip);
+        (0.55 + 0.45 * effectiveSurfaceGrip);
     }
 
     car.yaw += yawRate * dt;
@@ -274,7 +291,7 @@ export function stepVehicle(
     car.steerAngle = approach(car.steerAngle, targetWheelAngle, dt * 8.0);
 
     // 8. Lateral grip & slip
-    const baseGrip = params.lateralGrip * surfProps.grip * mult.driftGrip;
+    const baseGrip = params.lateralGrip * effectiveSurfaceGrip * mult.driftGrip;
     const lateralStiffness = car.drifting
       ? baseGrip * params.driftGripFactor
       : baseGrip * (isBoosting ? 1.15 : 1.0);
@@ -296,7 +313,7 @@ export function stepVehicle(
     const slipPenalty = clamp(Math.abs(vLateral) / 14, 0, 0.35);
     const driftPenalty = car.drifting ? 0.22 : 0;
     const boostGripBonus = isBoosting ? 0.08 : 0;
-    car.effectiveGrip = clamp(surfProps.grip - slipPenalty - driftPenalty + boostGripBonus, 0.1, 1.0);
+    car.effectiveGrip = clamp(effectiveSurfaceGrip - slipPenalty - driftPenalty + boostGripBonus, 0.1, 1.0);
   }
 
   // 9. Vertical hop & gravity

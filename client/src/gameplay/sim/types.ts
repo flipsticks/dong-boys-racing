@@ -75,47 +75,55 @@ export interface SurfaceProperties {
   label: string;
   /** 0..1 base road grip level displayed on HUD & applied to lateral traction. */
   grip: number;
-  /** Top-speed cap multiplier on this surface when not boosting. */
+  /** Top-speed cap multiplier on this surface before Handling mitigation. */
   speedMultiplier: number;
-  /** Rolling drag multiplier on this surface. */
+  /** Acceleration multiplier on this surface before Handling mitigation. */
+  accelMultiplier: number;
+  /** Rolling drag multiplier on this surface before Handling mitigation. */
   dragMultiplier: number;
 }
 
 export const SURFACE_PROPERTIES: Record<SurfaceType, SurfaceProperties> = {
   path_paved: {
-    label: "PAVED",
+    label: "BITUMEN",
     grip: 1.0,
     speedMultiplier: 1.0,
+    accelMultiplier: 1.0,
     dragMultiplier: 1.0,
   },
   boardwalk: {
     label: "TIMBER",
     grip: 0.92,
     speedMultiplier: 0.98,
+    accelMultiplier: 0.96,
     dragMultiplier: 1.02,
   },
   path_dirt: {
-    label: "DIRT",
-    grip: 0.8,
-    speedMultiplier: 0.94,
-    dragMultiplier: 1.12,
+    label: "PACKED DIRT",
+    grip: 0.78,
+    speedMultiplier: 0.80,
+    accelMultiplier: 0.76,
+    dragMultiplier: 1.24,
   },
   grass: {
     label: "THICK GRASS",
     grip: 0.65,
     speedMultiplier: 0.65,
+    accelMultiplier: 0.68,
     dragMultiplier: 1.45,
   },
   sand_playground: {
     label: "LOOSE SAND",
-    grip: 0.4,
-    speedMultiplier: 0.62,
-    dragMultiplier: 2.1,
+    grip: 0.60,
+    speedMultiplier: 0.68,
+    accelMultiplier: 0.62,
+    dragMultiplier: 1.50,
   },
   water_oob: {
     label: "WATER",
     grip: 0.15,
     speedMultiplier: 0.35,
+    accelMultiplier: 0.40,
     dragMultiplier: 3.5,
   },
 };

@@ -200,7 +200,7 @@ export function activatePowerUp(
         vz: 0,
         yaw: car.yaw,
         ageSec: 0,
-        radius: 1.35 * sc,
+        radius: 0.95 * sc, // Tightly matches the bread itself so outer scattered onions don't cause false slips
         ttlSec: def.durationSec > 0 ? def.durationSec : 20,
         armDelaySec: 0.35,
         phase: "travel",
