@@ -289,6 +289,8 @@ export interface SimCarState {
   effectiveGrip: number;
   /** Seconds spent continuously off-track on grass/sand (drives delayed mild slowdown). */
   offTrackSec: number;
+  /** 0..1 intensity of vector cornering speed scrub (drives subtle tire-scrub dust/feedback). */
+  cornerScrub: number;
 
   /** Progress & race standings. */
   lap: number;

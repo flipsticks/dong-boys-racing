@@ -80,46 +80,148 @@ export function magpie(scale=1){
   bird.scale.setScalar(scale);return finish(bird);
 }
 
+/** Curved multi-segment sautéed caramelised onion C-ring / ribbon (soft low-poly arc, never spiky shards!). */
+function onionArc(
+  g: G,
+  cMain: Paint,
+  cEdge: Paint,
+  cx: number,
+  cy: number,
+  cz: number,
+  radius: number,
+  arcStart: number,
+  arcSpan: number,
+  width: number,
+  thickness: number,
+  tiltX = 0,
+  tiltZ = 0,
+  segs = 5
+) {
+  const rIn = Math.max(0.015, radius - width * 0.5);
+  const rOut = radius + width * 0.5;
+  const pt = (ang: number, r: number, yOff: number): V => {
+    const lx = Math.cos(ang) * r;
+    const lz = Math.sin(ang) * r;
+    const ly = yOff + lx * tiltZ + lz * tiltX;
+    return [cx + lx, cy + ly, cz + lz];
+  };
+  for (let i = 0; i < segs; i++) {
+    const a0 = arcStart + (arcSpan * i) / segs;
+    const a1 = arcStart + (arcSpan * (i + 1)) / segs;
+    const midLift = Math.sin(((i + 0.5) / segs) * Math.PI) * thickness * 0.55;
+    // Top glossy caramelised surface
+    face(g, cMain, pt(a0, rIn, thickness + midLift), pt(a0, rOut, thickness + midLift), pt(a1, rOut, thickness + midLift), pt(a1, rIn, thickness + midLift));
+    // Outer deeper-caramelised rim wall
+    face(g, cEdge, pt(a0, rOut, 0), pt(a1, rOut, 0), pt(a1, rOut, thickness + midLift), pt(a0, rOut, thickness + midLift));
+    // Inner translucent rim wall
+    face(g, cEdge, pt(a0, rIn, thickness + midLift), pt(a1, rIn, thickness + midLift), pt(a1, rIn, 0), pt(a0, rIn, 0));
+  }
+}
+
 export function snagBread(){
   const g=group("snag_bread"), bread=group("bread_group",g,0,.04);
-  const onionTones=[0x8c3b11,0xb95f1c,0xe59732,0xf3be59];
+  const crust=0xc2722a, crustDark=0xa3581b, crumb=0xfff2d6, crumbCrease=0xf0d69b, oilSheen=0xd9a143;
+  // Classic Australian white sandwich bread slice (softly rounded top loaf arch + puffed pillowy crust + center fold!)
   for(const side of [-1,1]){
     const h=group(side<0?"bread_left":"bread_right",bread,0,.08);
     h.rotation.z=side*.68;
-    box(h,0xc8752d,[side*.4,0,0],[.8,.117,1.538]);
-    box(h,0xffedc5,[side*.367,.013,0],[.734,.134,1.403]);
-    // Generous bed of caramelised onion ribbons heaped across both halves of the bread!
-    for(let j=0;j<10;j++){
-      const z=-.61+.132*j;
-      const x=side*(.11+.24*((j*37)%10)/10);
-      const c=onionTones[j%onionTones.length];
-      const w=.12+.04*(j%2);
-      const len=.16+.05*((j+1)%2);
-      face(h,c,[x-w*.6,.092,z-len*.3],[x-.02,.152,z+len*.25],[x+w*.7,.146,z+len*.55],[x+w*.55,.118,z-.08]);
-      face(h,onionTones[(j+2)%onionTones.length],[x-.02,.152,z+len*.25],[x+w*.7,.146,z+len*.55],[x+w*1.05,.096,z+len*.2],[x+w*.45,.122,z-.02]);
+    // Slightly arched sandwich-loaf half-slice profile (wider/rounded shoulders at -Z top of loaf, flat heel at +Z)
+    const sx = (u: number) => side * u;
+    const topCrumb = 0.082;
+    const baseY = -0.045;
+    const outline: Array<[number, number]> = [
+      [0.0, -0.76],
+      [0.44, -0.78],
+      [0.68, -0.72],
+      [0.77, -0.56],
+      [0.74, -0.34],
+      [0.72, 0.58],
+      [0.66, 0.72],
+      [0.0, 0.74],
+    ];
+    const inset = 0.89;
+    // Build pillowy white crumb center + golden crust border rim
+    for(let i=0;i<outline.length-1;i++){
+      const [x0,z0]=outline[i], [x1,z1]=outline[i+1];
+      const ix0=x0*inset, iz0=z0*0.91, ix1=x1*inset, iz1=z1*0.91;
+      // Soft pillowy crumb fan from center crease
+      face(h, i===0||i===outline.length-2 ? crumb : crumb, [0, topCrumb - 0.012, 0], [sx(ix0), topCrumb, iz0], [sx(ix1), topCrumb, iz1]);
+      // Golden crust top bezel
+      face(h, crust, [sx(ix0), topCrumb, iz0], [sx(x0), topCrumb - 0.01, z0], [sx(x1), topCrumb - 0.01, z1], [sx(ix1), topCrumb, iz1]);
+      // Rounded crust outer edge wall
+      face(h, crustDark, [sx(x0), topCrumb - 0.01, z0], [sx(x0), baseY, z0], [sx(x1), baseY, z1], [sx(x1), topCrumb - 0.01, z1]);
+      // Underside
+      face(h, crumbCrease, [0, baseY, 0], [sx(x1), baseY, z1], [sx(x0), baseY, z0]);
     }
-    // Thick caramelised onion strands spilling down the centre crease
-    for(let j=0;j<6;j++){
-      const z=-.52+.205*j;
-      const x=side*(.05+.05*(j%2));
-      const c=onionTones[(j+1)%onionTones.length];
-      face(h,c,[x-.05,.10,z-.06],[x+.06,.165,z+.05],[x+.09,.155,z+.18],[x-.02,.11,z+.14]);
-    }
+    // Warm glossy butter / caramelised-onion oil stain soaking into the center fold of the bread
+    face(h, oilSheen,
+      [sx(0.01), topCrumb + 0.005, -0.56],
+      [sx(0.28), topCrumb + 0.005, -0.46],
+      [sx(0.32), topCrumb + 0.005, 0.44],
+      [sx(0.01), topCrumb + 0.005, 0.54]
+    );
+
+    // Rich bed of overlapping curved C-shaped caramelised onion rings piled along the bread!
+    const onionSpecs: Array<[number, number, number, number, number, number, number]> = [
+      [0.14, -0.48, 0.16, 0.2, 2.5, 0.068, 0.048],
+      [0.24, -0.30, 0.19, 1.3, 2.7, 0.072, 0.052],
+      [0.12, -0.14, 0.17, -0.6, 2.8, 0.068, 0.056],
+      [0.26, 0.02, 0.20, 2.1, 2.6, 0.074, 0.052],
+      [0.14, 0.18, 0.18, 0.5, 2.7, 0.070, 0.056],
+      [0.23, 0.34, 0.16, 3.0, 2.5, 0.066, 0.048],
+      [0.11, 0.48, 0.14, 1.7, 2.4, 0.062, 0.044],
+      // Second layered mound right down the sausage crease
+      [0.08, -0.34, 0.15, 2.6, 2.4, 0.064, 0.064],
+      [0.09, -0.02, 0.17, 0.9, 2.6, 0.068, 0.070],
+      [0.08, 0.28, 0.15, -1.1, 2.5, 0.064, 0.064],
+    ];
+    const mainPalette = [0xf2bc52, 0xe09630, 0xc46d1e, 0xf6cf74];
+    const edgePalette = [0x8c3c11, 0x732d0b, 0x9e4b16, 0xa8591c];
+    onionSpecs.forEach(([ox, oz, rad, aStart, aSpan, w, thick], idx) => {
+      onionArc(
+        h,
+        mainPalette[idx % mainPalette.length],
+        edgePalette[idx % edgePalette.length],
+        sx(ox),
+        topCrumb + 0.006,
+        oz,
+        rad,
+        side > 0 ? aStart : Math.PI - aStart - aSpan,
+        aSpan,
+        w,
+        thick,
+        (idx % 2 ? 0.08 : -0.06),
+        side * 0.08,
+        5
+      );
+    });
   }
-  // Wider ring of spilled caramelised onions & oil-slick strips on the asphalt around the bread (visual flair outside bread hitbox)
-  const spillCount=22;
-  for(let k=0;k<spillCount;k++){
-    const angle=(k/spillCount)*Math.PI*2 + (k%3)*.14;
-    const dist=.92 + (k%4)*.24;
-    const x=Math.cos(angle)*dist;
-    const z=Math.sin(angle)*(dist*1.12);
-    const ca=Math.cos(angle+1.1), sa=Math.sin(angle+1.1);
-    const l=.16+(k%3)*.045, w=.055+(k%2)*.02;
-    const pt=(u:number,v:number,y:number):V=>[x+u*ca-v*sa, y, z+u*sa+v*ca];
-    const c1=onionTones[k%onionTones.length];
-    const c2=onionTones[(k+2)%onionTones.length];
-    face(g,c1,pt(-l,-w,.018),pt(0,-w*.4,.044),pt(l*.9,-w*.8,.02),pt(l*.85,w*.4,.018),pt(0,w*.8,.042),pt(-l*.95,w*.6,.018));
-    face(g,c2,pt(-l*.45,-w*.9,.024),pt(l*.35,0,.048),pt(l*.95,w*.65,.022),pt(l*.2,w*.95,.026));
+
+  // Authentic curled caramelised onion rings spilled onto the bitumen around the bread (purely visual!)
+  const spillCount = 14;
+  const spillMain = [0xe8a43b, 0xf3c363, 0xc97422, 0xdfa044];
+  const spillEdge = [0x7d330e, 0x994917, 0x6b2809, 0x8a3d12];
+  for (let k = 0; k < spillCount; k++) {
+    const angle = (k / spillCount) * Math.PI * 2 + (k % 3) * 0.18;
+    const dist = 0.96 + (k % 3) * 0.24;
+    const ox = Math.cos(angle) * dist;
+    const oz = Math.sin(angle) * (dist * 1.08);
+    onionArc(
+      g,
+      spillMain[k % spillMain.length],
+      spillEdge[k % spillEdge.length],
+      ox,
+      0.012,
+      oz,
+      0.13 + (k % 3) * 0.035,
+      angle * 1.7,
+      2.2 + (k % 3) * 0.55,
+      0.056,
+      0.036,
+      0,
+      0,
+      5
+    );
   }
   return finish(g);
 }

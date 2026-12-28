@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { getCarById, getCarColor, type CarColorId, type CarId } from "@dbr/shared";
 import type { CarRig } from "./mx5.js";
+import { createLeMansPetrolCap } from "./petrolCap.js";
 
 type Shape = "hilux" | "falcon";
 
@@ -258,57 +259,25 @@ function createUte(id: CarId, shape: Shape, colorId?: CarColorId): CarRig {
   const blobShadow = add(new THREE.CircleGeometry(1, 20), new THREE.MeshBasicMaterial({ color: 0x1c2526, transparent: true, opacity: 0.23, depthWrite: false }), "blob_shadow", 0, 0.012, setback / 2);
   blobShadow.scale.set(width * 0.53, (length - setback) * 0.52, 1);
   blobShadow.rotation.x = -Math.PI / 2;
-  let effects: CarRig["effects"];
   if (truck) {
     root.scale.setScalar(1.13);
-    const filler=new THREE.Group();
-    filler.name="fizz_filler";
-    filler.position.set(.699,rail+.026,2.163);
-    root.add(filler);
-    const hinge=new THREE.Group();
-    hinge.name="fizz_hinge";
-    hinge.position.set(0,.012,-.193);
-    filler.add(hinge);
-    const mouth=add(new THREE.CircleGeometry(.202,10),ink,"intake",0,0,0,filler);
-    mouth.rotation.x=-Math.PI/2;
-    const lip=add(new THREE.RingGeometry(.152,.218,10),alloy,"filler_rim",0,.004,0,filler);
-    lip.rotation.x=-Math.PI/2;
-    const lidMat=new THREE.MeshStandardMaterial({color:0xffbb12,flatShading:true,side:THREE.DoubleSide});
-    add(new THREE.CircleGeometry(.19,10),lidMat,"fizz_cap",0,.014,.193,hinge).rotation.x=-Math.PI/2;
-    const bolt:Point[]=[[.015,.03,.045],[-.087,.03,.212],[.061,.03,.177],[-.015,.03,.337]];
-    const icon=new THREE.BufferGeometry().setFromPoints([0,1,2,1,3,2].map(i=>new THREE.Vector3(...bolt[i])));
-    icon.computeVertexNormals();
-    add(icon,ink,"bolt",0,0,0,hinge);
-    effects={
-      filler,
-      setCap(open){ hinge.rotation.x=-1.93*THREE.MathUtils.clamp(open,0,1); },
-      lights(brake,reverse,drift,time){
-        const pulse=drift ? .5-.5*Math.cos(time*11) : 0;
-        const power=brake ? 1 : pulse;
-        lens.color.setHex(0x791928).lerp(brightRed,power);
-        tail.emissive.setRGB(.67*power,.007*power,0);
-        reverseLamp.color.setHex(reverse?0xffffff:0x626b76);
-      }
-    };
-    effects.lights(false,false,false,0);
-  } else {
-    const filler=new THREE.Group();
-    filler.name="fizz_filler";
-    filler.position.set(.68,rail+.02,1.95);
-    root.add(filler);
-    effects={
-      filler,
-      setCap() {},
-      lights(brake,reverse,drift,time){
-        const pulse=drift ? .5-.5*Math.cos(time*11) : 0;
-        const power=brake ? 1 : pulse;
-        lens.color.setHex(0x791928).lerp(brightRed,power);
-        tail.emissive.setRGB(.67*power,.007*power,0);
-        reverseLamp.color.setHex(reverse?0xffffff:0x626b76);
-      }
-    };
-    effects.lights(false,false,false,0);
   }
+  const { filler, setCap } = truck
+    ? createLeMansPetrolCap(0.70, rail + 0.04, 2.02, -0.10, 1.05)
+    : createLeMansPetrolCap(0.76, rail + 0.03, 1.88, -0.12, 1.02);
+  root.add(filler);
+  const effects: NonNullable<CarRig["effects"]> = {
+    filler,
+    setCap,
+    lights(brake, reverse, drift, time) {
+      const pulse = drift ? 0.5 - 0.5 * Math.cos(time * 11) : 0;
+      const power = brake ? 1 : pulse;
+      lens.color.setHex(0x791928).lerp(brightRed, power);
+      tail.emissive.setRGB(0.67 * power, 0.007 * power, 0);
+      reverseLamp.color.setHex(reverse ? 0xffffff : 0x626b76);
+    },
+  };
+  effects.lights(false, false, false, 0);
   return { root, bodyMeshes, wheels, antennaPivot, blobShadow, triangleCount, effects };
 
 }

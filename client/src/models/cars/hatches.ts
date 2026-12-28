@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { getCarById, getCarColor, type CarColorId, type CarId } from "@dbr/shared";
 import type { CarRig } from "./mx5.js";
+import { createLeMansPetrolCap } from "./petrolCap.js";
 
 type Shape = "festiva" | "i30";
 
@@ -228,13 +229,13 @@ function createHatch(id: CarId, shape: Shape, colorId?: CarColorId): CarRig {
   blobShadow.scale.set(width * 0.53, length * 0.52, 1);
   blobShadow.rotation.x = -Math.PI / 2;
   if (!ford) root.scale.setScalar(.85);
-  const filler = new THREE.Group();
-  filler.name = "fizz_filler";
-  filler.position.set(0.58, 0.92, 1.25);
+  const { filler, setCap } = ford
+    ? createLeMansPetrolCap(0.66, 0.96, 1.24, -0.26, 0.94)
+    : createLeMansPetrolCap(0.72, 1.04, 1.38, -0.28, 0.98);
   root.add(filler);
   const effects: NonNullable<CarRig["effects"]> = {
     filler,
-    setCap() {},
+    setCap,
     lights(brake, reverse, drift, time) {
       const pulse = drift ? 0.5 - 0.5 * Math.cos(time * 11) : 0;
       const power = brake ? 1 : pulse;

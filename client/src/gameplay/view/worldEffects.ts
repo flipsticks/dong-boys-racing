@@ -745,6 +745,32 @@ export class ParticlePool {
       }
     }
 
+    // 3b. Subtle corner-scrub tire dust puffs when low-Handling cars scrub speed hard in turns
+    if (!car.drifting && car.cornerScrub > 0.35 && Math.random() < car.cornerScrub * 0.65) {
+      const scrubHex =
+        car.surface === "sand_playground"
+          ? "#E6CCA0"
+          : car.surface === "path_dirt"
+          ? "#B88C5E"
+          : car.surface === "grass"
+          ? "#7AA346"
+          : "#CBD5E1";
+      const side = (car.steerAngle > 0 ? 0.85 : -0.85) * s;
+      const sx = car.x - fx * 1.15 * s + rx * side;
+      const sz = car.z - fz * 1.15 * s + rz * side;
+      this.spawn(
+        sx,
+        car.y + 0.16 * s,
+        sz,
+        -fx * (1.8 + Math.random() * 1.5) * s + (Math.random() - 0.5) * 1.6 * s,
+        (0.7 + Math.random() * 0.9) * s,
+        -fz * (1.8 + Math.random() * 1.5) * s + (Math.random() - 0.5) * 1.6 * s,
+        0.24 + Math.random() * 0.12,
+        0.55 + car.cornerScrub * 0.35,
+        scrubHex
+      );
+    }
+
     // 3. Drift sparks from rear wheels (Amber Tier 1 -> Cyan Tier 2)
     if (car.drifting) {
       const sparkHex =

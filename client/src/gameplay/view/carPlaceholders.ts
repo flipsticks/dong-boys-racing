@@ -37,6 +37,8 @@ export interface GameplayCarRig {
   flameGroup: THREE.Group;
   fizzStreamGroup: THREE.Group;
   thongPivot: THREE.Group;
+  /** Local-space anchor of the car's hinged petrol cap so Fizz Turbo pours straight into it! */
+  fizzTargetPos?: THREE.Vector3;
   starTrekShieldGroup?: THREE.Group;
   starTrekShieldMat?: THREE.ShaderMaterial;
   /** Toggle between "startrek" (Option 1 body-hugging Fresnel skin) and "silhouette" (Option 2 outline glow only). */
@@ -493,7 +495,8 @@ function createPowerUpAttachments(
   frontZ: number,
   exhaustZ: number,
   bodyHex?: string,
-  useDetailedModels = false
+  useDetailedModels = false,
+  fizzTargetPos?: THREE.Vector3
 ): PowerUpAttachments {
   // Sunblock Shield translucent pearlescent SPF shell (hidden unless active)
   const shieldGeo = new THREE.IcosahedronGeometry(2.35, 1);
@@ -571,47 +574,92 @@ function createPowerUpAttachments(
   root.add(sodaCanGroup);
 
   const sodaPourStream = new THREE.Group();
-  const arcPts: Array<[number, number, number, number]> = [
-    [1.22, 2.42, 0.08, -1.15],
-    [0.86, 2.18, 0.12, -0.78],
-    [0.54, 1.78, 0.15, -0.45],
-    [0.34, 1.32, 0.19, -0.2],
-  ];
-  for (const [ax, ay, rad, rz] of arcPts) {
-    const seg = new THREE.Mesh(
-      new THREE.CylinderGeometry(rad * 0.82, rad * 1.12, 0.54, 8),
-      sharedFizzOuterMat
-    );
-    seg.position.set(ax, ay, 0.45);
-    seg.rotation.z = rz;
-    sodaPourStream.add(seg);
+  if (fizzTargetPos) {
+    // Pour waterfall aimed directly down into the car's open Le Mans alloy petrol cap!
+    const tx = fizzTargetPos.x;
+    const ty = fizzTargetPos.y;
+    const tz = fizzTargetPos.z;
+    const capArcPts: Array<[number, number, number, number]> = [
+      [tx + 0.56, ty + 1.02, 0.055, -0.78],
+      [tx + 0.30, ty + 0.72, 0.072, -0.45],
+      [tx + 0.11, ty + 0.40, 0.088, -0.22],
+      [tx + 0.02, ty + 0.14, 0.10, -0.05],
+    ];
+    for (const [ax, ay, rad, rz] of capArcPts) {
+      const seg = new THREE.Mesh(
+        new THREE.CylinderGeometry(rad * 0.8, rad * 1.08, 0.38, 8),
+        sharedFizzOuterMat
+      );
+      seg.position.set(ax, ay, tz);
+      seg.rotation.z = rz;
+      sodaPourStream.add(seg);
 
-    const inner = new THREE.Mesh(
-      new THREE.CylinderGeometry(rad * 0.4, rad * 0.55, 0.5, 6),
-      sharedFizzCoreMat
-    );
-    inner.position.set(ax, ay, 0.45);
-    inner.rotation.z = rz;
-    sodaPourStream.add(inner);
+      const inner = new THREE.Mesh(
+        new THREE.CylinderGeometry(rad * 0.42, rad * 0.56, 0.35, 6),
+        sharedFizzCoreMat
+      );
+      inner.position.set(ax, ay, tz);
+      inner.rotation.z = rz;
+      sodaPourStream.add(inner);
+    }
+    for (const [dx, dy, dz, sr, white] of [
+      [0.0, 0.09, 0.0, 0.11, true],
+      [-0.07, 0.15, 0.05, 0.075, false],
+      [0.09, 0.17, -0.05, 0.07, true],
+      [0.02, 0.22, -0.06, 0.06, true],
+    ] as const) {
+      const bubble = new THREE.Mesh(
+        new THREE.OctahedronGeometry(sr, 0),
+        white ? sharedFizzCoreMat : sharedFizzOuterMat
+      );
+      bubble.position.set(tx + dx, ty + dy, tz + dz);
+      sodaPourStream.add(bubble);
+    }
+    sodaPourStream.visible = false;
+    bodyGroup.add(sodaPourStream);
+  } else {
+    const arcPts: Array<[number, number, number, number]> = [
+      [1.22, 2.42, 0.08, -1.15],
+      [0.86, 2.18, 0.12, -0.78],
+      [0.54, 1.78, 0.15, -0.45],
+      [0.34, 1.32, 0.19, -0.2],
+    ];
+    for (const [ax, ay, rad, rz] of arcPts) {
+      const seg = new THREE.Mesh(
+        new THREE.CylinderGeometry(rad * 0.82, rad * 1.12, 0.54, 8),
+        sharedFizzOuterMat
+      );
+      seg.position.set(ax, ay, 0.45);
+      seg.rotation.z = rz;
+      sodaPourStream.add(seg);
+
+      const inner = new THREE.Mesh(
+        new THREE.CylinderGeometry(rad * 0.4, rad * 0.55, 0.5, 6),
+        sharedFizzCoreMat
+      );
+      inner.position.set(ax, ay, 0.45);
+      inner.rotation.z = rz;
+      sodaPourStream.add(inner);
+    }
+    const splashOffsets: Array<[number, number, number, number, boolean]> = [
+      [0.22, 1.01, 0.45, 0.22, true],
+      [0.0, 1.12, 0.59, 0.13, false],
+      [0.4, 1.18, 0.33, 0.12, true],
+      [0.08, 1.24, 0.27, 0.1, false],
+      [0.46, 1.08, 0.63, 0.11, true],
+      [0.14, 1.31, 0.51, 0.09, true],
+    ];
+    for (const [sx, sy, sz, sr, white] of splashOffsets) {
+      const bubble = new THREE.Mesh(
+        new THREE.OctahedronGeometry(sr, 0),
+        white ? sharedFizzCoreMat : sharedFizzOuterMat
+      );
+      bubble.position.set(sx, sy, sz);
+      sodaPourStream.add(bubble);
+    }
+    sodaPourStream.visible = false;
+    root.add(sodaPourStream);
   }
-  const splashOffsets: Array<[number, number, number, number, boolean]> = [
-    [0.22, 1.01, 0.45, 0.22, true],
-    [0.0, 1.12, 0.59, 0.13, false],
-    [0.4, 1.18, 0.33, 0.12, true],
-    [0.08, 1.24, 0.27, 0.1, false],
-    [0.46, 1.08, 0.63, 0.11, true],
-    [0.14, 1.31, 0.51, 0.09, true],
-  ];
-  for (const [sx, sy, sz, sr, white] of splashOffsets) {
-    const bubble = new THREE.Mesh(
-      new THREE.OctahedronGeometry(sr, 0),
-      white ? sharedFizzCoreMat : sharedFizzOuterMat
-    );
-    bubble.position.set(sx, sy, sz);
-    sodaPourStream.add(bubble);
-  }
-  sodaPourStream.visible = false;
-  root.add(sodaPourStream);
 
   // Drift mini-turbo exhaust flames (twin compact cones behind tail)
   const flameGroup = new THREE.Group();
@@ -775,8 +823,11 @@ export function wrapModelAsGameplayCarRig(
   starTrekShieldGroup.visible = false;
   bodyGroup.add(starTrekShieldGroup);
 
+  const fizzTargetPos = model.effects?.filler
+    ? model.effects.filler.position.clone()
+    : undefined;
   const halfLen = carLength * 0.5;
-  const attachments = createPowerUpAttachments(root, bodyGroup, -halfLen, halfLen + 0.05, bodyHex, true);
+  const attachments = createPowerUpAttachments(root, bodyGroup, -halfLen, halfLen + 0.05, bodyHex, true, fizzTargetPos);
 
   return {
     archetype,
@@ -787,6 +838,7 @@ export function wrapModelAsGameplayCarRig(
     antennaPivot: model.antennaPivot,
     blobShadow: model.blobShadow,
     ...attachments,
+    fizzTargetPos,
     starTrekShieldGroup,
     starTrekShieldMat,
     shieldStyle: "startrek",
@@ -915,41 +967,47 @@ export function updateCarRigVisuals(
     }
   }
 
-  // Solo-style Yellow Lemonade Soda Can — Attempt 3: snappy 0.55s Hero Waterfall Arc Pour -> immediate boost!
+  // Solo-style Yellow Lemonade Soda Can — pours straight into each car's open Le Mans petrol cap!
   const pouring = car.sodaPourAnimSec > 0;
   const tossing = !pouring && car.sodaTossAnimSec > 0;
+  const capTarget = rig.fizzTargetPos;
+  const canBaseX = capTarget ? capTarget.x + 1.02 : 1.85;
+  const canBaseY = capTarget ? capTarget.y + 1.48 : 2.75;
+  const canBaseZ = capTarget ? capTarget.z : 0.45;
+  const canScale = capTarget ? 1.08 : 1.36;
+
   rig.sodaCanGroup.visible = pouring || tossing;
   if (pouring) {
     const elapsed = 0.55 - car.sodaPourAnimSec;
     if (elapsed < 0.15) {
-      // Phase 1 (0..0.15s): Oversized can pops up high-right & pull-tab cracks open!
+      // Phase 1 (0..0.15s): Can pops up above the open petrol cap & pull-tab cracks open!
       const t = elapsed / 0.15;
-      const shake = Math.sin(elapsed * 110) * 0.06 * t;
-      rig.sodaCanGroup.position.set(1.85 + shake, 2.2 + t * 0.55, 0.45);
-      rig.sodaCanGroup.scale.setScalar(0.38 + t * 0.98);
-      rig.sodaCanTiltPivot.rotation.set(0.12, 0.12, t * 0.35);
+      const shake = Math.sin(elapsed * 110) * 0.05 * t;
+      rig.sodaCanGroup.position.set(canBaseX + shake, canBaseY - 0.35 + t * 0.35, canBaseZ);
+      rig.sodaCanGroup.scale.setScalar(canScale * (0.35 + t * 0.65));
+      rig.sodaCanTiltPivot.rotation.set(0.1, 0.1, t * 0.35);
       rig.sodaCanTab.rotation.x = t > 0.45 ? 0.98 : 0;
       rig.sodaPourStream.visible = false;
     } else {
-      // Phase 2 (0.15..0.55s): Tilts sideways (2.25 rad) pouring curved waterfall arc onto rear deck!
+      // Phase 2 (0.15..0.55s): Tilts sideways pouring golden Fizz stream straight into the open petrol cap!
       const t = (elapsed - 0.15) / 0.4;
       const tiltEase = Math.min(1, t * 5.2);
-      const bobY = Math.sin(elapsed * 26) * 0.05;
-      rig.sodaCanGroup.position.set(1.85 + Math.sin(elapsed * 22) * 0.04, 2.75 + bobY, 0.45);
-      rig.sodaCanGroup.scale.setScalar(1.36);
-      rig.sodaCanTiltPivot.rotation.set(0.15, 0.15, 0.35 + tiltEase * 1.9);
+      const bobY = Math.sin(elapsed * 26) * 0.04;
+      rig.sodaCanGroup.position.set(canBaseX + Math.sin(elapsed * 22) * 0.03, canBaseY + bobY, canBaseZ);
+      rig.sodaCanGroup.scale.setScalar(canScale);
+      rig.sodaCanTiltPivot.rotation.set(0.12, 0.12, 0.35 + tiltEase * 1.9);
       rig.sodaCanTab.rotation.x = 0.98;
       rig.sodaPourStream.visible = tiltEase > 0.35;
-      rig.sodaPourStream.position.y = bobY * 0.5;
+      rig.sodaPourStream.position.y = bobY * 0.35;
       const streamPulse = 0.92 + Math.sin(timeSec * 52) * 0.12;
       rig.sodaPourStream.scale.set(streamPulse, 1.0, streamPulse);
     }
   } else if (tossing) {
     // Phase 3: Empty can flips away off to the right as Fizz Turbo blasts off
     const t = 1 - Math.min(1, car.sodaTossAnimSec / 0.24);
-    rig.sodaCanGroup.position.set(1.85 + t * 1.15, 2.75 + t * 0.95, 0.45 + t * 0.7);
-    rig.sodaCanGroup.scale.setScalar(Math.max(0.05, 1.36 * (1 - t)));
-    rig.sodaCanTiltPivot.rotation.set(0.15, 0.15, 2.25 - t * 3.2);
+    rig.sodaCanGroup.position.set(canBaseX + t * 1.15, canBaseY + t * 0.85, canBaseZ + t * 0.6);
+    rig.sodaCanGroup.scale.setScalar(Math.max(0.05, canScale * (1 - t)));
+    rig.sodaCanTiltPivot.rotation.set(0.12, 0.12, 2.25 - t * 3.2);
     rig.sodaPourStream.visible = false;
   } else {
     rig.sodaPourStream.visible = false;

@@ -55,8 +55,8 @@ export function stepVehicle(
   const isGrounded = car.y <= groundY + 0.12;
   const surfProps = SURFACE_PROPERTIES[surface];
 
-  // Higher Handling stat cuts low-grip surface speed, accel & traction penalties by up to 65%!
-  const handlingNorm = clamp((mult.handling - 0.74) / (1.25 - 0.74), 0, 1);
+  // Higher Handling stat cuts low-grip surface penalties by up to 65% AND cuts cornering speed scrub!
+  const handlingNorm = clamp((mult.handling - 0.74) / (1.26 - 0.74), 0, 1);
   const gripMitigation = handlingNorm * 0.65;
   const effectiveSurfaceGrip =
     surface === "water_oob"
@@ -152,6 +152,7 @@ export function stepVehicle(
 
   car.braking = false;
   car.reversing = false;
+  car.cornerScrub = 0;
 
   if (!spinningOut) {
     // 5. Mario Kart Hop + Drift-Boost logic on Spacebar (relative to actual terrain groundY!)
@@ -224,7 +225,18 @@ export function stepVehicle(
       }
     }
 
-    // 6. Longitudinal acceleration / braking / reverse
+    // 6. Longitudinal acceleration / braking / reverse + Vector Cornering Speed Scrub
+    // Turning hard projects forward momentum against lateral tire slip (sin β = |vLat|/|v| + steer load).
+    // 1/5 Handling scrubs ~23% speed at full lock; 5/5 Handling scrubs only ~5%; clean drifting cuts scrub in half!
+    const slipSin = Math.abs(vLateral) / Math.max(3.5, Math.hypot(vForward, vLateral));
+    const turnLoad = clamp(Math.abs(steerInput) * 0.75 + slipSin * 0.75, 0, 1);
+    const maxScrubFrac = 0.23 - handlingNorm * 0.18;
+    const driftRelief = car.drifting ? 0.5 : 1.0;
+    const speedFactor = clamp(Math.abs(vForward) / (params.baseTopSpeed * 0.45), 0, 1);
+    const scrubFrac = isBoosting ? 0 : maxScrubFrac * turnLoad * driftRelief * speedFactor;
+    car.cornerScrub = clamp(scrubFrac / 0.16, 0, 1);
+    const cornerSpeedCap = maxForwardSpeed * (1.0 - scrubFrac);
+
     const straightBraking = input.brakeDrift && !car.drifting;
     car.braking = straightBraking || (reverse > 0.05 && vForward > 0.8);
     car.reversing = reverse > 0.05 && vForward <= 0.8;
@@ -232,15 +244,16 @@ export function stepVehicle(
     if (straightBraking) {
       vForward = approach(vForward, 0, params.brakeDeceleration * dt);
     } else if (throttle > 0.01) {
-      const targetSpeed = maxForwardSpeed * throttle;
+      const targetSpeed = cornerSpeedCap * throttle;
       if (vForward < targetSpeed) {
         // Extra snappy low-end torque so cars feel like punchy RC racers
         const lowEndPunch = vForward < 8 ? 1.35 : 1.0;
         const boostAccel = isBoosting ? 1.75 : 1.0;
         vForward = Math.min(targetSpeed, vForward + accelRate * lowEndPunch * boostAccel * dt);
       } else {
-        // Smoothly bleed excess speed (e.g., entering grass or after a boost)
-        vForward = approach(vForward, targetSpeed, params.coastDeceleration * surfaceDragMult * 1.4 * dt);
+        // Smoothly bleed excess speed (vector cornering scrub, entering grass/dirt/sand, or post-boost)
+        const scrubRate = params.coastDeceleration * (surfaceDragMult * 1.4 + scrubFrac * 6.5);
+        vForward = approach(vForward, targetSpeed, scrubRate * dt);
       }
     } else if (reverse > 0.01) {
       if (vForward > 0.8) {
@@ -253,9 +266,9 @@ export function stepVehicle(
       vForward = approach(vForward, 0, params.coastDeceleration * surfaceDragMult * dt);
     }
 
-    // Energetic speed preservation while drifting so slides carve corners smoothly
+    // Energetic speed preservation while drifting (still respects halved drift scrub!)
     if (car.drifting && throttle > 0.1) {
-      vForward = Math.max(vForward, maxForwardSpeed * 0.8);
+      vForward = Math.max(vForward, cornerSpeedCap * 0.84);
     }
 
     // 7. Steering & Yaw Rate

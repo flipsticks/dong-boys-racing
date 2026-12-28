@@ -230,16 +230,22 @@ export class RetroAudioManager {
       this.rcWhineGain.gain.setTargetAtTime(whineVol, now, 0.06);
     }
 
-    // Drift tire screech vs. low-grip gravel/grass rumble
+    // Drift tire screech vs. corner-scrub chirp vs. low-grip gravel/grass rumble
     if (this.noiseFilter && this.noiseGain) {
-      const movingFast = player.speed > 4.5 && player.y < 0.2;
+      const movingFast = player.speed > 3.5;
       if (movingFast && player.drifting) {
         // High-pitched arcade drift squeal
         const squealFreq = 1450 + player.driftTier * 360 + Math.min(400, Math.abs(player.lateralSpeed) * 45);
         this.noiseFilter.frequency.setTargetAtTime(squealFreq, now, 0.04);
         this.noiseFilter.Q.setTargetAtTime(5.2, now, 0.04);
         this.noiseGain.gain.setTargetAtTime(0.085, now, 0.04);
-      } else if (movingFast && player.roadGrip < 0.85) {
+      } else if (movingFast && player.cornerScrub > 0.35) {
+        // Subtle tire-scrub chirp when low-Handling builds scrub speed hard in corners
+        const scrubFreq = 1150 + player.cornerScrub * 380;
+        this.noiseFilter.frequency.setTargetAtTime(scrubFreq, now, 0.05);
+        this.noiseFilter.Q.setTargetAtTime(3.6, now, 0.05);
+        this.noiseGain.gain.setTargetAtTime(0.025 + player.cornerScrub * 0.03, now, 0.05);
+      } else if (movingFast && player.roadGrip < 0.88) {
         // Lo-fi dirt/grass/sand surface rustle
         const rumbleFreq = 340 + player.roadGrip * 380;
         this.noiseFilter.frequency.setTargetAtTime(rumbleFreq, now, 0.05);

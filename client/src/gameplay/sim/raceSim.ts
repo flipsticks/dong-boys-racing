@@ -195,6 +195,7 @@ export class RaceSimulation {
         roadGrip: 1.0,
         effectiveGrip: 1.0,
         offTrackSec: 0,
+        cornerScrub: 0,
 
         lap: 1,
         checkpoint: 0,
@@ -289,6 +290,7 @@ export class RaceSimulation {
     p.braking = false;
     p.reversing = false;
     p.offTrackSec = 0;
+    p.cornerScrub = 0;
   }
 
   /** Warp player to 1st or 4th place relative to the pack for quick comeback testing. */

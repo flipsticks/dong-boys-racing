@@ -506,6 +506,8 @@ function bootBelvoirGame(): void {
       if (!sim.player.activeBuffs.some((b) => b.id === "poly_shield")) {
         sim.player.activeBuffs.push({ id: "poly_shield", remainingSec: 4 });
       }
+    } else if (demoMode === "fizz") {
+      sim.player.sodaPourAnimSec = 0.22;
     }
 
     let anyShieldActive = false;

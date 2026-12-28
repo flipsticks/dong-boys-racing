@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { getCarById, getCarColor, type CarColorId } from "@dbr/shared";
+import { createLeMansPetrolCap } from "./petrolCap.js";
 
 export interface CarRig {
   root: THREE.Group;
@@ -151,13 +152,11 @@ export function createMx5(colorId?: CarColorId): CarRig {
   const blobShadow = add(new THREE.CircleGeometry(1, 20), shadowMaterial, "blob_shadow", 0, 0.012, 0);
   blobShadow.scale.set(0.85, 1.83, 1);
   blobShadow.rotation.x = -Math.PI / 2;
-  const filler = new THREE.Group();
-  filler.name = "fizz_filler";
-  filler.position.set(0.55, 0.85, 1.35);
+  const { filler, setCap } = createLeMansPetrolCap(0.66, 0.85, 1.26, -0.25, 0.96);
   root.add(filler);
   const effects: NonNullable<CarRig["effects"]> = {
     filler,
-    setCap() {},
+    setCap,
     lights(brake, reverse, drift, time) {
       const pulse = drift ? 0.5 - 0.5 * Math.cos(time * 11) : 0;
       const power = brake ? 1 : pulse;

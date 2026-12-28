@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { getCarById, getCarColor, type CarColorId, type CarId } from "@dbr/shared";
 import type { CarRig } from "./mx5.js";
+import { createLeMansPetrolCap } from "./petrolCap.js";
 
 type Shape = "xv" | "commodore";
 
@@ -215,13 +216,13 @@ function createClosedCar(id: CarId, shape: Shape, colorId?: CarColorId): CarRig 
   const blobShadow = add(new THREE.CircleGeometry(1, 20), new THREE.MeshBasicMaterial({ color: 0x1c2526, transparent: true, opacity: 0.23, depthWrite: false }), "blob_shadow", 0, 0.012, 0);
   blobShadow.scale.set(width * 0.53, length * 0.52, 1);
   blobShadow.rotation.x = -Math.PI / 2;
-  const filler = new THREE.Group();
-  filler.name = "fizz_filler";
-  filler.position.set(0.65, suv ? 1.02 : 0.95, 1.5);
+  const { filler, setCap } = suv
+    ? createLeMansPetrolCap(0.75, 1.12, 1.46, -0.28, 1.0)
+    : createLeMansPetrolCap(0.76, 1.02, 1.56, -0.24, 1.02);
   root.add(filler);
   const effects: NonNullable<CarRig["effects"]> = {
     filler,
-    setCap() {},
+    setCap,
     lights(brake, reverse, drift, time) {
       const pulse = drift ? 0.5 - 0.5 * Math.cos(time * 11) : 0;
       const power = brake ? 1 : pulse;

@@ -27,7 +27,7 @@ export const FIZZ_WINDUP_SEC = 0.55;
 export const FIZZ_TOSS_SEC = 0.24;
 export const THONG_DURATION_SEC = 4.5;
 export const THONG_MAX_PIN_SEC = 0.7;
-export const ROLLING_SAUSAGE_TTL_SEC = 1.65;
+export const ROLLING_SAUSAGE_TTL_SEC = 0.55;
 export const GUM_STICK_RANGE_M = 30.0;
 export const GUM_STICK_REL_SPEED = 32.0;
 
@@ -215,7 +215,7 @@ export function activatePowerUp(
       const dirX = -fx * Math.cos(backArcAngle) + rx * Math.sin(backArcAngle);
       const dirZ = -fz * Math.cos(backArcAngle) + rz * Math.sin(backArcAngle);
       const dirLen = Math.hypot(dirX, dirZ) || 1;
-      const rollSpeed = 15.2 * (params.baseTopSpeed / 31);
+      const rollSpeed = 6.5 * (params.baseTopSpeed / 31);
       const rvx = (dirX / dirLen) * rollSpeed;
       const rvz = (dirZ / dirLen) * rollSpeed;
 
