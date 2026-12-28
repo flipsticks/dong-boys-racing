@@ -5,11 +5,11 @@
  * Performance is chosen independently via simple pre-race TuningPresetId.
  */
 
-export type BuiltInCarId = "mx5_nd" | "subaru_xv";
+export type BuiltInCarId = "mx5_nd" | "subaru_xv" | "commodore_2006";
 /** Open string union so additional user-requested cars can be registered cleanly. */
 export type CarId = BuiltInCarId | (string & {});
 
-export type CarColorId = "red" | "blue" | "orange" | "yellow" | (string & {});
+export type CarColorId = "red" | "dark_green" | "blue" | "purple" | "orange" | "yellow" | (string & {});
 
 export interface CarColorVariant {
   id: CarColorId;
@@ -53,7 +53,7 @@ export const CAR_CATALOG: readonly CarDefinition[] = [
     defaultColorId: "red",
     colors: [
       { id: "red", label: "Soul Red", bodyHex: "#C92A2A", accentHex: "#FF5A26" },
-      { id: "blue", label: "Racing Blue", bodyHex: "#2563EB", accentHex: "#60A5FA" },
+      { id: "dark_green", label: "Dark Green", bodyHex: "#174B3A", accentHex: "#D9B85F" },
     ],
     rcMods: ["Rear-mounted flexible RC whip antenna with bright tip"],
   },
@@ -66,10 +66,26 @@ export const CAR_CATALOG: readonly CarDefinition[] = [
     canonicalLength: 4.46,
     canonicalWidth: 1.80,
     canonicalHeight: 1.60,
-    defaultColorId: "orange",
+    defaultColorId: "yellow",
     colors: [
       { id: "orange", label: "Sunshine Orange", bodyHex: "#EA580C", accentHex: "#FDBA74" },
-      { id: "yellow", label: "Sunburst Yellow", bodyHex: "#EAB308", accentHex: "#FEF08A" },
+      { id: "yellow", label: "Sunshine Yellow", bodyHex: "#EAB308", accentHex: "#FEF08A" },
+    ],
+    rcMods: ["Rear-mounted flexible RC whip antenna with bright tip"],
+  },
+  {
+    id: "commodore_2006",
+    displayName: "Holden Commodore (2006)",
+    realWorldRef: "2006 Holden Commodore VE sedan",
+    tagline: "Broad-shouldered Aussie sedan with a springy RC whip antenna.",
+    modelAssetKey: "car_commodore_2006",
+    canonicalLength: 4.90,
+    canonicalWidth: 1.90,
+    canonicalHeight: 1.47,
+    defaultColorId: "blue",
+    colors: [
+      { id: "blue", label: "Blue", bodyHex: "#2859A6", accentHex: "#76B5EC" },
+      { id: "purple", label: "Purple", bodyHex: "#673A8A", accentHex: "#C5A2E4" },
     ],
     rcMods: ["Rear-mounted flexible RC whip antenna with bright tip"],
   },
