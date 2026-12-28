@@ -49,8 +49,8 @@ export class RaceSimulation {
 
   private rouletteCycleIndex = 0;
 
-  constructor(initialPlayerTuning: DemoTuningId = "speed") {
-    this.world = createProvingGround();
+  constructor(initialPlayerTuning: DemoTuningId = "speed", world?: ProvingGroundData) {
+    this.world = world ?? createProvingGround();
     this.params = { ...DEFAULT_PHYSICS_PARAMS };
     this.reset(initialPlayerTuning);
   }
@@ -85,7 +85,8 @@ export class RaceSimulation {
     const slots = this.world.track.startSlots;
     const aiTunings: DemoTuningId[] = ["speed", "acceleration", "handling"];
     const aiNames = ["AI • Veloce", "AI • Torque", "AI • Apex"];
-    const aiLanes = [-4.2, 0.2, 4.2];
+    const laneSpan = Math.min(4.2, (this.world.track.waypoints[0]?.halfWidth ?? 9.0) * 0.3);
+    const aiLanes = [-laneSpan, 0.2, laneSpan];
 
     const roster: Array<{
       id: string;
@@ -387,6 +388,25 @@ export class RaceSimulation {
       }
 
       stepVehicle(car, input, dt, this.params, this.world, this.events);
+
+      // Safe water OOB recovery (e.g., Belvoir Lagoon)
+      if (car.surface === "water_oob") {
+        const resp = this.world.getNearestRespawn(car.x, car.z);
+        car.x = resp.position.x;
+        car.y = resp.position.y;
+        car.z = resp.position.z;
+        car.yaw = resp.yaw;
+        car.prevX = car.x;
+        car.prevY = car.y;
+        car.prevZ = car.z;
+        car.prevYaw = car.yaw;
+        car.vx = 0;
+        car.vy = 0;
+        car.vz = 0;
+        car.drifting = false;
+        car.driftTier = 0;
+        car.driftChargeSec = 0;
+      }
 
       // Tick power-up roulette animation
       if (car.rouletteSec > 0) {

@@ -128,37 +128,37 @@ function resampleClosedEvenly(raw: Pt2[], count: number): { points: Pt2[]; total
  *   -> Outdoor Gym & Ninja Warrior north apron back to start/finish.
  */
 const DEFAULT_LOOP_CONTROL: Pt2[] = [
-  [-84.0, -47.6], // Joining lakeside straight north of Ninja Warrior apron
-  [-66.0, -46.5], // Wide north lakeside promenade (start grid behind cp0)
-  [-48.0, -45.7], // Start/Finish straight heading East
-  [-30.0, -44.6],
-  [-11.0, -45.2],
-  [8.5, -42.5], // Sweeping toward Stage 1 NE perimeter
-  [21.8, -32.0],
+  [-84.0, -49.0], // Joining lakeside straight north of Ninja Warrior apron
+  [-66.0, -47.6], // Wide north lakeside promenade (start grid behind cp0)
+  [-48.0, -46.6], // Start/Finish straight heading East
+  [-30.0, -45.6],
+  [-11.0, -45.4],
+  [10.8, -43.2], // Sweeping wide around Stage 1 NE gum tree
+  [23.5, -32.6],
   [24.8, -17.0], // Stage 1 east perimeter walkway
   [20.8, -3.5], // Past green/blue Stage 1 shade sails
   [16.2, 6.2],
-  [8.8, 12.6],
-  [1.2, 16.8],
-  [-2.8, 22.8], // Past Mosaic Entry Plaza & south-central shelter
+  [9.2, 13.4],
+  [2.5, 18.2], // Clear of Stage 1 south waste basket
+  [-2.6, 23.8], // Past Mosaic Entry Plaza & south-central shelter
   [-4.2, 32.0],
   [-10.2, 42.5], // South Open Playground east perimeter path
   [-11.8, 54.0],
-  [-17.2, 63.8],
-  [-27.5, 66.2], // South perimeter of open playground
-  [-37.8, 62.0],
-  [-44.2, 52.0],
-  [-48.5, 42.5], // Sweeping west past fenced Liberty Swing compound
-  [-56.0, 31.0],
-  [-67.0, 19.5],
-  [-83.0, 16.5],
-  [-99.5, 11.5], // West concrete path past accessible BBQ shelter
-  [-103.5, 0.0],
-  [-106.0, -15.5], // West of Monolith Tower & tube slide
-  [-112.5, -28.0],
-  [-114.8, -39.5], // Outside Outdoor Gym west apron
-  [-111.0, -47.5],
-  [-99.0, -50.2], // Outdoor Gym & Ninja Warrior north apron
+  [-15.8, 65.0], // Wide sweep clear of south playground stump
+  [-27.5, 66.8], // South perimeter of open playground
+  [-38.2, 62.2],
+  [-44.8, 52.0],
+  [-50.2, 42.8], // Sweeping wide west past fenced Liberty Swing compound
+  [-57.8, 31.2],
+  [-65.8, 18.2], // Clear of Stage 2 SW gum tree
+  [-83.0, 14.8],
+  [-99.2, 9.6], // West concrete path clear of deciduous tree & BBQ shelter
+  [-103.5, -1.0],
+  [-106.2, -15.5], // West of Monolith Tower & tube slide
+  [-113.0, -28.0],
+  [-116.2, -39.8], // Wide outside Outdoor Gym west apron
+  [-111.5, -48.2],
+  [-99.0, -50.4], // Outdoor Gym & Ninja Warrior north apron
 ];
 
 function computeYawFromForward(fx: number, fz: number): number {

@@ -45,7 +45,7 @@ function createCheckerTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createEskyQuestionBadgeTexture(): THREE.CanvasTexture {
+export function createEskyQuestionBadgeTexture(): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = 128;
   canvas.height = 128;
@@ -75,7 +75,7 @@ function createEskyQuestionBadgeTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createEskyCoolerMesh(badgeTex: THREE.CanvasTexture): THREE.Group {
+export function createEskyCoolerMesh(badgeTex: THREE.CanvasTexture): THREE.Group {
   const esky = new THREE.Group();
 
   const blueBodyMat = new THREE.MeshStandardMaterial({

@@ -8,6 +8,7 @@
     "client"
   ],
   "scripts": {
+    "dev:game": "npm --workspace @dbr/client run dev -- --open /index.html",
     "dev:map": "npm --workspace @dbr/client run dev -- --open /map-viewer.html",
     "dev:models": "npm --workspace @dbr/client run dev -- --open /models-viewer.html",
     "dev:sandbox": "npm --workspace @dbr/client run dev:open",

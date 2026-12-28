@@ -25,7 +25,7 @@ export function computeAiInput(
 
   const waypoints = world.track.waypoints;
   const total = waypoints.length;
-  const lookAhead = 3;
+  const lookAhead = Math.max(3, Math.round(total * 0.022));
   const targetIdx = (car.waypointIndex + lookAhead) % total;
   const nextIdx = (targetIdx + 1) % total;
   const wp = waypoints[targetIdx];

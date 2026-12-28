@@ -443,6 +443,45 @@ export function createPlaceholderCarRig(
   blobShadow.position.y = 0.04;
   root.add(blobShadow);
 
+  const attachments = createPowerUpAttachments(root, bodyGroup, frontZ, exhaustZ);
+
+  return {
+    archetype,
+    root,
+    bodyGroup,
+    bodyMeshes,
+    wheels: { fl: wheelFL, fr: wheelFR, rl: wheelRL, rr: wheelRR },
+    antennaPivot,
+    blobShadow,
+    ...attachments,
+    antennaVelX: 0,
+    antennaVelZ: 0,
+    antennaRotX: 0,
+    antennaRotZ: 0,
+    prevVx: 0,
+    prevVz: 0,
+  };
+}
+
+interface PowerUpAttachments {
+  shieldMesh: THREE.Mesh;
+  sunscreenCanGroup: THREE.Group;
+  sunscreenMistCone: THREE.Mesh;
+  sodaCanGroup: THREE.Group;
+  sodaCanTiltPivot: THREE.Group;
+  sodaCanTab: THREE.Mesh;
+  sodaPourStream: THREE.Group;
+  flameGroup: THREE.Group;
+  fizzStreamGroup: THREE.Group;
+  thongPivot: THREE.Group;
+}
+
+function createPowerUpAttachments(
+  root: THREE.Group,
+  bodyGroup: THREE.Group,
+  frontZ: number,
+  exhaustZ: number
+): PowerUpAttachments {
   // Sunblock Shield translucent pearlescent SPF shell (hidden unless active)
   const shieldGeo = new THREE.IcosahedronGeometry(2.35, 1);
   const shieldMesh = new THREE.Mesh(shieldGeo, sharedShieldMat);
@@ -478,7 +517,7 @@ export function createPlaceholderCarRig(
   sunscreenCanGroup.visible = false;
   root.add(sunscreenCanGroup);
 
-  // Animated Solo-style Yellow Lemonade Soda Can — Attempt 3: Hero Waterfall Arc Pour (High Right -> Rear Deck!)
+  // Animated Solo-style Yellow Lemonade Soda Can — Hero Waterfall Arc Pour
   const sodaCanGroup = new THREE.Group();
   sodaCanGroup.position.set(1.85, 2.75, 0.45);
 
@@ -507,7 +546,6 @@ export function createPlaceholderCarRig(
   sodaCanGroup.visible = false;
   root.add(sodaCanGroup);
 
-  // Curved multi-segment Hero Waterfall Arc pouring from high-right can mouth down onto the rear deck!
   const sodaPourStream = new THREE.Group();
   const arcPts: Array<[number, number, number, number]> = [
     [1.22, 2.42, 0.08, -1.15],
@@ -570,7 +608,7 @@ export function createPlaceholderCarRig(
   flameGroup.visible = false;
   bodyGroup.add(flameGroup);
 
-  // Fizz Turbo rear lemonade/water jet stream (twin frothy pale-yellow & white streams)
+  // Fizz Turbo rear lemonade/water jet stream
   const fizzStreamGroup = new THREE.Group();
   fizzStreamGroup.position.set(0, 0.5, exhaustZ);
   for (const xOff of [-0.34, 0.34]) {
@@ -589,20 +627,13 @@ export function createPlaceholderCarRig(
   fizzStreamGroup.visible = false;
   bodyGroup.add(fizzStreamGroup);
 
-  // Giant Classic Aussie Double-Plugger Thong mounted at front nose for baseball-bat slapping!
+  // Giant Classic Aussie Double-Plugger Thong mounted at front nose
   const thongPivot = createAussieThongMesh();
   thongPivot.position.set(0, 0.88, frontZ - 0.32);
   thongPivot.visible = false;
   bodyGroup.add(thongPivot);
 
   return {
-    archetype,
-    root,
-    bodyGroup,
-    bodyMeshes,
-    wheels: { fl: wheelFL, fr: wheelFR, rl: wheelRL, rr: wheelRR },
-    antennaPivot,
-    blobShadow,
     shieldMesh,
     sunscreenCanGroup,
     sunscreenMistCone,
@@ -613,6 +644,67 @@ export function createPlaceholderCarRig(
     flameGroup,
     fizzStreamGroup,
     thongPivot,
+  };
+}
+
+/**
+ * Wrap any real low-poly `CarRig` from `client/src/models/` into a full `GameplayCarRig`
+ * with body pitch/roll, wheel steer/spin, springy antenna, and all Aussie power-up visuals!
+ */
+export function wrapModelAsGameplayCarRig(
+  archetype: DemoCarArchetype,
+  model: {
+    root: THREE.Group;
+    bodyMeshes: THREE.Mesh[];
+    wheels: { fl: THREE.Group; fr: THREE.Group; rl: THREE.Group; rr: THREE.Group };
+    antennaPivot: THREE.Group;
+    blobShadow: THREE.Mesh;
+  },
+  carLength = 4.2
+): GameplayCarRig {
+  const root = new THREE.Group();
+  root.name = `gameplay_${model.root.name}`;
+
+  const bodyGroup = new THREE.Group();
+  const wheelSet = new Set<THREE.Object3D>([
+    model.wheels.fl,
+    model.wheels.fr,
+    model.wheels.rl,
+    model.wheels.rr,
+    model.blobShadow,
+  ]);
+
+  // Reparent body parts into bodyGroup (for pitch/roll/drift lean) while keeping wheels & shadow on root
+  const children = [...model.root.children];
+  for (const child of children) {
+    if (wheelSet.has(child)) {
+      root.add(child);
+    } else {
+      bodyGroup.add(child);
+    }
+  }
+  root.add(bodyGroup);
+
+  // Ensure meshes cast/receive soft daylight shadows
+  root.traverse((obj) => {
+    if ((obj as THREE.Mesh).isMesh && obj !== model.blobShadow) {
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+    }
+  });
+
+  const halfLen = carLength * 0.5;
+  const attachments = createPowerUpAttachments(root, bodyGroup, -halfLen, halfLen + 0.05);
+
+  return {
+    archetype,
+    root,
+    bodyGroup,
+    bodyMeshes: model.bodyMeshes,
+    wheels: model.wheels,
+    antennaPivot: model.antennaPivot,
+    blobShadow: model.blobShadow,
+    ...attachments,
     antennaVelX: 0,
     antennaVelZ: 0,
     antennaRotX: 0,

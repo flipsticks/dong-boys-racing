@@ -858,7 +858,9 @@ export function buildPlacedProps(): PlacedProp[] {
       });
       occupiedTrees.push([poi.x, poi.z, 4.5]);
     } else if (poi.kind === "bench") {
-      props.push({ propId: "park_bench", x: poi.x, z: poi.z, rotY: rng() * Math.PI, colliderRadius: 0.45, colliderTag: "prop" });
+      // Keep the north lakeside racing straight wide & clear by tucking this bench closer to the lagoon bank
+      const bz = Math.hypot(poi.x - -73.23, poi.z - -49.26) < 2.5 ? -53.2 : poi.z;
+      props.push({ propId: "park_bench", x: poi.x, z: bz, rotY: rng() * Math.PI, colliderRadius: 0.45, colliderTag: "prop" });
     } else if (poi.kind === "picnic_table") {
       // Skip any OSM picnic table colliding with the SE white shade sail posts!
       if (Math.hypot(poi.x - -12.5, poi.z - 31.0) < 4.5) continue;
