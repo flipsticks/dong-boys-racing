@@ -23,8 +23,10 @@ import { createDefaultPropProvider } from "./propProvider";
 import { createBelvoirTrackData, createSpatialQuery } from "./trackData";
 import type { BuiltMap, MapBuildOptions, PropId, PropProvider } from "./types";
 import {
+  DRY_CREEK_PATH,
   SE_CREEK_SWALE,
   SOFTFALL_PADS,
+  STAGE1_PLAYGROUND_POLY,
   STAGE1_SENSORY_MOUND,
   STAGE2_LAWN_MOUND,
   buildFenceSegments,
@@ -40,7 +42,8 @@ const PALETTE = {
   dryGrass: 0xc2b878,
   bankEarth: 0x8d7b5c,
   swaleDark: 0x7b9454,
-  concretePath: 0xc9cbc4,
+  creekPebble: 0xb9ae9a,
+  concretePath: 0xd8d3c4,
   asphalt: 0x788189,
   bayLine: 0xebede7,
   boardwalk: 0x6e533e,
@@ -210,6 +213,8 @@ function buildTerrainMesh(worldScale: number): THREE.Mesh {
   const cDry = new THREE.Color(PALETTE.dryGrass);
   const cEarth = new THREE.Color(PALETTE.bankEarth);
   const cSwale = new THREE.Color(PALETTE.swaleDark);
+  const cCreek = new THREE.Color(PALETTE.creekPebble);
+  const cSand = new THREE.Color(0xd8c096);
   const tmp = new THREE.Color();
 
   for (let i = 0; i < pos.count; i += 3) {
@@ -234,14 +239,26 @@ function buildTerrainMesh(worldScale: number): THREE.Mesh {
       tmp.lerp(cDry, patch * (0.45 + 0.25 * noise));
     }
 
+    // Stage 1 playground woodchip/sand ground painted directly onto terrain (ZERO flat-polygon slicing across ramps!)
+    if (STAGE1_PLAYGROUND_POLY.length >= 3 && pointInPolygon(mx, mz, STAGE1_PLAYGROUND_POLY)) {
+      tmp.copy(cSand);
+    }
+
+    // Dry rocky creek pebble bed painted directly into the carved terrain channel (100% visible under footbridge!)
+    const creekD = distanceToPolyline(mx, mz, DRY_CREEK_PATH);
+    if (creekD < 5.6 && wd > 2.0) {
+      const ct = Math.min(1, (1 - creekD / 5.6) * 1.65);
+      tmp.lerp(cCreek, ct);
+    }
+
     // Subtle darker moss tint inside the SE drainage swale
     const swaleD = distanceToPolyline(mx, mz, SE_CREEK_SWALE);
     if (swaleD < 7.5 && wd > 2.5) {
       tmp.lerp(cSwale, (1 - swaleD / 7.5) * 0.55);
     }
 
-    // Tiny deterministic facet variation matching hand-crafted low-poly charm
-    const jitter = (Math.sin(mx * 12.7 + mz * 23.3) * 0.5) * 0.03;
+    // Gentle facet variation matching hand-crafted low-poly charm (no harsh checkerboard!)
+    const jitter = Math.sin(mx * 12.7 + mz * 23.3) * 0.5 * 0.012;
     tmp.offsetHSL(0, 0, jitter);
 
     for (let k = 0; k < 3; k++) {
@@ -407,7 +424,7 @@ export function buildBelvoirParkMap(options?: MapBuildOptions): BuiltMap {
       const foamMat = new THREE.MeshStandardMaterial({
         vertexColors: true,
         flatShading: true,
-        roughness: 0.78,
+        roughness: 0.86,
         metalness: 0.0,
         side: THREE.DoubleSide,
       });
@@ -431,8 +448,46 @@ export function buildBelvoirParkMap(options?: MapBuildOptions): BuiltMap {
   // ── 3. Merged Softfall / Bark / Rubber / Garden Pads (1 draw call) ─────────
   const padParts: THREE.BufferGeometry[] = [];
   for (const pad of SOFTFALL_PADS) {
-    const g = buildPolygonPadGeometry(pad.points, pad.lift, pad.colorHex, ws);
+    // stage1_main_sand is painted directly into terrain vertices above so it never slices across curved ramps!
+    if (pad.id === "stage1_main_sand") continue;
+    const g = buildPolygonPadGeometry(pad.points, pad.lift + 0.018, pad.colorHex, ws);
     if (g) padParts.push(g);
+  }
+  // 4-ring polar tessellated ellipse for Stage 1 sensory mound (drapes cleanly over 1.05m mound!)
+  {
+    const mPos: number[] = [];
+    const rings = 4;
+    const segs = 16;
+    const cx = STAGE1_SENSORY_MOUND.x;
+    const cz = STAGE1_SENSORY_MOUND.z;
+    const ptAt = (rIdx: number, sIdx: number): [number, number, number] => {
+      const f = rIdx / rings;
+      const a = (sIdx / segs) * Math.PI * 2;
+      const x = cx + Math.cos(a) * 8.8 * f;
+      const z = cz + Math.sin(a) * 7.8 * f;
+      const y = sampleBaseTerrainHeight(x, z) + 0.025;
+      return [x * ws, y * ws, z * ws];
+    };
+    const pushTri = (a: [number, number, number], b: [number, number, number], c: [number, number, number]) => {
+      mPos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+    };
+    for (let r = 0; r < rings; r++) {
+      for (let s = 0; s < segs; s++) {
+        const a = ptAt(r, s);
+        const b = ptAt(r + 1, s);
+        const c = ptAt(r + 1, (s + 1) % segs);
+        const d = ptAt(r, (s + 1) % segs);
+        if (r === 0) {
+          pushTri(a, b, c);
+        } else {
+          pushTri(a, b, c);
+          pushTri(a, c, d);
+        }
+      }
+    }
+    const moundGeo = new THREE.BufferGeometry();
+    moundGeo.setAttribute("position", new THREE.Float32BufferAttribute(mPos, 3));
+    padParts.push(colorizeAndStripUV(moundGeo, 0x9aa494));
   }
   if (padParts.length > 0) {
     const mergedPads = mergeGeometries(padParts, false)!;
@@ -471,39 +526,70 @@ export function buildBelvoirParkMap(options?: MapBuildOptions): BuiltMap {
     const g = buildPolygonPadGeometry(cp.points, 0.036, PALETTE.asphalt, ws, 0.036);
     if (g) parkParts.push(g);
   }
-  // White parking bay stripes clipped inside real OSM car park polygons
+  // White parking bay stripes & blue accessible bays aligned to real diagonal car park axes!
   const inAnyCarPark = (x: number, z: number) => CAR_PARK_AREAS.some((cp) => pointInPolygon(x, z, cp.points));
-  const addStripe = (x1: number, z1: number, x2: number, z2: number, w = 0.16) => {
-    if (!inAnyCarPark(x1, z1) || !inAnyCarPark(x2, z2)) return;
+  const addStripe = (x1: number, z1: number, x2: number, z2: number, w = 0.16, color = PALETTE.bayLine, lift = 0.052) => {
+    const mx = (x1 + x2) * 0.5;
+    const mz = (z1 + z2) * 0.5;
+    if (!inAnyCarPark(mx, mz)) return;
     const g = buildRibbonGeometry(
       [
         [x1, z1],
         [x2, z2],
       ],
       w,
-      0.052,
-      PALETTE.bayLine,
+      lift,
+      color,
       ws,
-      () => 0.052
+      () => lift
     );
     if (g) parkParts.push(g);
   };
-  // Huon St main car park & curved north diagonal bays
-  for (let i = 0; i < 10; i++) {
-    const bx = 48 + i * 4.5;
-    const bz = -36 + i * 0.6;
-    addStripe(bx, bz, bx + 2.2, bz + 4.4, 0.18);
-    addStripe(bx + 2.5, bz + 9.0, bx + 4.7, bz + 13.4, 0.18);
-    // North diagonal strip
-    const dx = 56 + i * 4.0;
-    const dz = -53.5 + i * 0.4;
-    addStripe(dx, dz, dx + 1.8, dz + 4.0, 0.18);
+  const addOrientedBayRow = (
+    sx: number,
+    sz: number,
+    ux: number,
+    uz: number,
+    nx: number,
+    nz: number,
+    count: number,
+    spacing: number,
+    depth: number,
+    blueIndices: number[] = []
+  ) => {
+    for (let i = 0; i <= count; i++) {
+      const bx = sx + ux * i * spacing;
+      const bz = sz + uz * i * spacing;
+      addStripe(bx, bz, bx + nx * depth, bz + nz * depth, 0.16, PALETTE.bayLine, 0.052);
+      if (i < count && blueIndices.includes(i)) {
+        const cx = bx + ux * spacing * 0.5;
+        const cz = bz + uz * spacing * 0.5;
+        addStripe(cx, cz, cx + nx * (depth - 0.3), cz + nz * (depth - 0.3), spacing * 0.82, 0x2d7ab8, 0.047);
+      }
+    }
+  };
+  // Huon St Main Car Park SW diagonal row (parallel to (31.65,-24.9)->(42.31,-13.62)) + 2 blue accessible bays!
+  {
+    const ux = 0.686;
+    const uz = 0.727;
+    addOrientedBayRow(27.5, -30.5, ux, uz, 0.727, -0.686, 10, 2.75, 4.8, [3, 4]);
+    // Opposite NE curved strip along way/1559317535
+    addOrientedBayRow(56.5, -51.5, 0.996, -0.09, -0.09, -0.996, 12, 2.75, 4.6);
+    // SE entry side strip inside way/1559317534
+    addOrientedBayRow(56.0, -27.5, 0.79, -0.61, 0.61, 0.79, 8, 2.75, 4.6);
+    // White pedestrian zebra crossing near western apex
+    for (let k = 0; k < 6; k++) {
+      const zx = 45.2 + k * 0.62;
+      const zz = -33.2 - k * 0.55;
+      addStripe(zx, zz, zx + 1.8, zz + 2.0, 0.34, PALETTE.bayLine, 0.054);
+    }
   }
-  // South car park stripes
-  for (let i = 0; i < 6; i++) {
-    const bz = 79 + i * 4.5;
-    addStripe(-67, bz, -61, bz + 1.2, 0.16);
-    addStripe(-48, bz, -42, bz + 1.2, 0.16);
+  // South Car Park (tilted ~37° along (-48.94,72.57)->(-72.51,103.52)) + 1 blue accessible bay!
+  {
+    const ux = -0.606;
+    const uz = 0.795;
+    addOrientedBayRow(-48.0, 76.0, ux, uz, 0.795, 0.606, 11, 2.7, 5.0, [1]);
+    addOrientedBayRow(-38.0, 84.0, ux, uz, -0.795, -0.606, 9, 2.7, 5.0);
   }
   if (parkParts.length > 0) {
     const mergedParks = mergeGeometries(parkParts, false)!;
@@ -521,17 +607,20 @@ export function buildBelvoirParkMap(options?: MapBuildOptions): BuiltMap {
   disposables.push(...hero.disposables);
 
   const bridgeKerbParts: THREE.BufferGeometry[] = [];
-  // South Lagoon Island Footbridge (way/293645791) visible across the water!
-  if (ISLAND_BRIDGE) {
+  // South Lagoon Island Footbridge (way/293645791) smoothly meeting terrain at both abutments!
+  if (ISLAND_BRIDGE && ISLAND_BRIDGE.points.length >= 2) {
+    const pts = ISLAND_BRIDGE.points;
+    const yStart = sampleBaseTerrainHeight(pts[0][0], pts[0][1]) + 0.04;
+    const yEnd = sampleBaseTerrainHeight(pts[pts.length - 1][0], pts[pts.length - 1][1]) + 0.04;
     const bGeo = buildRibbonGeometry(
-      ISLAND_BRIDGE.points,
+      pts,
       2.6,
       0,
       PALETTE.boardwalk,
       ws,
       (_cx, _cz, s, totalLen) => {
         const t = totalLen > 0 ? s / totalLen : 0.5;
-        return 0.25 + Math.sin(t * Math.PI) * 0.75;
+        return yStart + (yEnd - yStart) * t + Math.sin(t * Math.PI) * 0.85;
       },
       0.22
     );
@@ -669,7 +758,8 @@ export function buildBelvoirParkMap(options?: MapBuildOptions): BuiltMap {
     stripGeo.computeVertexNormals();
     const stripMat = new THREE.MeshStandardMaterial({
       map: tex,
-      roughness: 0.78,
+      flatShading: true,
+      roughness: 0.86,
       metalness: 0.0,
       polygonOffset: true,
       polygonOffsetFactor: -4,

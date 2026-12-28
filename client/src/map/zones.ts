@@ -164,14 +164,8 @@ export const SOFTFALL_PADS: SoftfallPad[] = [
     colorHex: 0x3b6e87,
     lift: 0.036,
   },
-  // Stage 1 NE curved sensory/slide mound base inside canopy
-  {
-    id: "stage1_sensory_base",
-    kind: "rubber_sand",
-    points: makeEllipsePoly(STAGE1_SENSORY_MOUND.x, STAGE1_SENSORY_MOUND.z, 8.8, 7.8, 16),
-    colorHex: 0x9aa494,
-    lift: 0.025,
-  },
+  // Note: stage1_sensory_base and dry_creek_pebble_bed are built as tessellated
+  // terrain-conforming meshes inside buildMap.ts so they never float or slice!
 
   // Stage 2 NW Ninja Warrior rectangular bark pad (x: -100..-76, z: -44..-32)
   {
@@ -181,23 +175,52 @@ export const SOFTFALL_PADS: SoftfallPad[] = [
     colorHex: 0xd4b284,
     lift: 0.024,
   },
-  // Ninja Warrior grey/green rubber timing strips
+  // Ninja Warrior U-shaped dark charcoal wet-pour rubber track (Wodonga official photo!)
   {
-    id: "stage2_ninja_lane_a",
+    id: "stage2_ninja_u_north",
     kind: "rubber_sand",
-    points: makeRoundedRectPoly(-97.5, -77.5, -42.0, -39.2, 0.8, 2),
-    colorHex: 0x8ea997,
-    lift: 0.035,
+    points: makeRoundedRectPoly(-98.2, -77.2, -42.4, -39.0, 0.9, 2),
+    colorHex: 0x363b40,
+    lift: 0.034,
   },
   {
-    id: "stage2_ninja_lane_b",
+    id: "stage2_ninja_u_south",
     kind: "rubber_sand",
-    points: makeRoundedRectPoly(-91.5, -77.5, -37.4, -34.6, 0.8, 2),
-    colorHex: 0x99aba1,
-    lift: 0.035,
+    points: makeRoundedRectPoly(-94.2, -77.2, -37.6, -34.2, 0.9, 2),
+    colorHex: 0x363b40,
+    lift: 0.034,
+  },
+  {
+    id: "stage2_ninja_u_turn",
+    kind: "rubber_sand",
+    points: makeRoundedRectPoly(-80.8, -76.6, -42.4, -34.2, 1.4, 3),
+    colorHex: 0x363b40,
+    lift: 0.034,
+  },
+  // Lime-green rubber ground accent pads at Quin steps exit, domes & lane 2
+  {
+    id: "stage2_ninja_lime_start",
+    kind: "rubber_teal",
+    points: makeRoundedRectPoly(-92.2, -89.2, -41.9, -39.5, 0.4, 2),
+    colorHex: 0x7dc944,
+    lift: 0.039,
+  },
+  {
+    id: "stage2_ninja_lime_dome",
+    kind: "rubber_teal",
+    points: makeEllipsePoly(-79.2, -38.3, 1.9, 2.2, 12),
+    colorHex: 0x7dc944,
+    lift: 0.039,
+  },
+  {
+    id: "stage2_ninja_lime_lane2",
+    kind: "rubber_teal",
+    points: makeEllipsePoly(-85.5, -35.9, 1.6, 1.2, 12),
+    colorHex: 0x7dc944,
+    lift: 0.039,
   },
 
-  // Stage 2 West Teardrop Bark Pad (Monolith tower + tube slide + wheelchair carousel)
+  // Stage 2 West Teardrop Bark Pad (Monolith tower + tube slides + wheelchair carousel)
   {
     id: "stage2_west_teardrop_bark",
     kind: "bark",
@@ -205,28 +228,50 @@ export const SOFTFALL_PADS: SoftfallPad[] = [
     colorHex: 0xd5b68b,
     lift: 0.024,
   },
-  // Two-tone swirling green/mint rubber kidney pad for Wheelchair Carousel (-87.0, -15.0)
+  // Bright green & dark charcoal base rubber pad under Monolith tower (-91.5, -12.5)
+  {
+    id: "stage2_monolith_base_green",
+    kind: "rubber_teal",
+    points: makeEllipsePoly(-91.5, -12.5, 4.4, 3.8, 16),
+    colorHex: 0x4ea356,
+    lift: 0.034,
+  },
+  {
+    id: "stage2_monolith_base_charcoal",
+    kind: "rubber_sand",
+    points: makeEllipsePoly(-90.4, -11.6, 2.8, 2.4, 14),
+    colorHex: 0x363b40,
+    lift: 0.038,
+  },
+  // Two-tone swirling bright green & dark forest-green rubber kidney pad for Wheelchair Carousel (-87.0, -15.0)
   {
     id: "stage2_carousel_rubber_outer",
     kind: "rubber_teal",
     points: makeEllipsePoly(-87.0, -15.0, 3.8, 4.2, 16),
-    colorHex: 0x5aa873,
+    colorHex: 0x54a85a,
     lift: 0.035,
   },
   {
     id: "stage2_carousel_rubber_inner",
     kind: "rubber_teal",
     points: makeEllipsePoly(-86.5, -14.2, 2.5, 2.5, 14),
-    colorHex: 0x98cfb1,
+    colorHex: 0x2f6942,
     lift: 0.041,
   },
-  // Mint rubber landing pad under NW tube slide (-97.5, -16.0)
+  // Dark charcoal rubber landing pads under NW & SE Monolith enclosed tube slides
   {
     id: "stage2_tube_landing_rubber",
-    kind: "rubber_teal",
+    kind: "rubber_sand",
     points: makeEllipsePoly(-97.5, -16.0, 3.0, 2.5, 14),
-    colorHex: 0x88c49e,
+    colorHex: 0x363b40,
     lift: 0.036,
+  },
+  {
+    id: "stage2_twisted_landing_rubber",
+    kind: "rubber_sand",
+    points: makeEllipsePoly(-88.2, -9.8, 2.4, 2.2, 14),
+    colorHex: 0x363b40,
+    lift: 0.037,
   },
 
   // Stage 2 Spider-Web Dome bark pocket (-72.0, +6.0) east of accessible BBQ shelter
@@ -253,7 +298,7 @@ export const SOFTFALL_PADS: SoftfallPad[] = [
     lift: 0.036,
   },
 
-  // Stage 2 Twin Flying Fox corridor bark & green landing pads
+  // Stage 2 Twin Flying Fox corridor bark, launch hillock pads & green/charcoal landing pads
   {
     id: "stage2_ff_bark",
     kind: "bark",
@@ -262,39 +307,41 @@ export const SOFTFALL_PADS: SoftfallPad[] = [
     lift: 0.022,
   },
   {
+    id: "stage2_ff_launch_a",
+    kind: "rubber_sand",
+    points: makeEllipsePoly(-63.5, -36.5, 2.5, 2.6, 12),
+    colorHex: 0x363b40,
+    lift: 0.034,
+  },
+  {
+    id: "stage2_ff_launch_b",
+    kind: "rubber_sand",
+    points: makeEllipsePoly(-53.5, -36.5, 2.5, 2.6, 12),
+    colorHex: 0x363b40,
+    lift: 0.034,
+  },
+  {
     id: "stage2_ff_landing_a",
     kind: "rubber_teal",
     points: makeEllipsePoly(-56.5, -11.5, 2.8, 2.8, 12),
-    colorHex: 0x58a06b,
+    colorHex: 0x54a85a,
     lift: 0.035,
   },
   {
     id: "stage2_ff_landing_b",
     kind: "rubber_teal",
     points: makeEllipsePoly(-47.5, -12.5, 2.8, 2.8, 12),
-    colorHex: 0x58a06b,
+    colorHex: 0x54a85a,
     lift: 0.035,
   },
 
-  // Dry rocky creek pebble bed winding between Stage 2 & Stage 1
-  {
-    id: "dry_creek_pebble_bed",
-    kind: "rubber_sand",
-    points: [
-      [-48, -36], [-39, -38], [-32, -26], [-28, -12], [-31, 4], [-34, 18],
-      [-44, 18], [-45, 2], [-42, -14], [-45, -26],
-    ],
-    colorHex: 0xb7ab98,
-    lift: 0.018,
-  },
-
-  // South Open Playground exact teardrop bark pad (x: -41..-16, z: +18..+63)
+  // South Open Playground exact teardrop bark pad (lifted above stage1_main_sand to prevent Z-fighting!)
   {
     id: "south_open_bark",
     kind: "bark",
     points: makeRoundedRectPoly(-40.5, -16.5, 19.0, 62.5, 10.5),
     colorHex: 0xd6b88d,
-    lift: 0.022,
+    lift: 0.028,
   },
   // South blue square rubber frame pad (-29.5, +57.0)
   {
@@ -324,12 +371,12 @@ export const SOFTFALL_PADS: SoftfallPad[] = [
 
 /** Elevated timber boardwalks from exact OSM lines + wooden creek footbridge. */
 export const BOARDWALKS: BoardwalkSpec[] = [
-  ...BOARDWALK_PATHS.map((p) => ({
+  ...BOARDWALK_PATHS.filter((p) => p.id !== "way/1082448475" && p.id !== "way/1559432850").map((p) => ({
     id: p.id,
     points: p.points,
-    width: p.id === "way/1082448472" ? 3.2 : p.id === "way/1559432842" ? 2.5 : 2.1,
-    deckY: p.id === "way/1082448472" ? 0.42 : 0.30,
-    rampLength: 5.5,
+    width: p.id === "way/1082448472" ? 3.0 : p.id === "way/1559432842" ? 2.5 : 2.1,
+    deckY: p.id === "way/1082448472" ? 1.25 : p.id === "way/1559432842" ? 0.08 : 0.35,
+    rampLength: p.id === "way/1082448472" ? 7.0 : 4.0,
   })),
   WOODEN_CREEK_BRIDGE,
 ];
@@ -430,16 +477,18 @@ export function sampleBaseTerrainHeight(x: number, z: number): number {
     }
   }
 
-  // Dry rocky creek depression between Stage 2 and Stage 1
+  // Dry rocky creek depression between Stage 2 and Stage 1 (pronounced channel under wooden footbridge!)
   const creekDist = distanceToPolyline(x, z, DRY_CREEK_PATH);
-  if (creekDist < 6.0) {
-    const t = 1 - creekDist / 6.0;
-    h -= 0.36 * t * t;
+  if (creekDist < 6.5) {
+    const t = 1 - creekDist / 6.5;
+    h -= 0.48 * t * t;
   }
 
-  // Shallow SE drainage swale
+  // Shallow SE drainage swale (keep pads level around Toilet Block & Huon BBQ shelter)
   const swaleDist = distanceToPolyline(x, z, SE_CREEK_SWALE);
-  if (swaleDist < 7.0) {
+  const nearToilet = Math.hypot(x - 59.86, z - 10.0) < 6.5;
+  const nearHuonBbq = Math.hypot(x - 73.9, z - -11.5) < 6.5;
+  if (swaleDist < 7.0 && !nearToilet && !nearHuonBbq) {
     const t = 1 - swaleDist / 7.0;
     h -= 0.42 * t * t;
   }
@@ -513,8 +562,10 @@ export function buildFenceSegments(): FenceSegment[] {
   const segs: FenceSegment[] = [];
   let idx = 0;
 
-  // 1. All OSM Stage 1 fences (leave 4.5m+ openings at path intersections and boardwalks!)
+  // 1. Clean Stage 1 outer perimeter fence ONLY (way/1082448471) — skip raw OSM interior fragments
+  //    that cut through the blue splash pad, toddler fort, or NW shelter roof!
   for (const fence of STAGE1_FENCES) {
+    if (fence.id !== "way/1082448471") continue;
     const pts = fence.points;
     for (let i = 0; i < pts.length - 1; i++) {
       const [x1, z1] = pts[i];
@@ -522,21 +573,27 @@ export function buildFenceSegments(): FenceSegment[] {
       const mx = (x1 + x2) * 0.5;
       const mz = (z1 + z2) * 0.5;
 
-      let crossesEntry = false;
+      // Skip segments overlapping boardwalks, forts, blue splash pad, or open walkway gates
+      let skip = false;
       for (const bw of BOARDWALKS) {
         if (distanceToPolyline(mx, mz, bw.points) < 2.2) {
-          crossesEntry = true;
+          skip = true;
           break;
         }
       }
-      if (crossesEntry) continue;
-
-      if (fence.id === "way/1082448471") {
-        if (Math.hypot(mx - -2.0, mz - 15.0) < 5.2) continue; // south gate
-        if (Math.hypot(mx - -26.0, mz - 12.0) < 5.2) continue; // SW gate
-        if (Math.hypot(mx - 10.0, mz - -4.0) < 4.8) continue; // east gate
-        if (Math.hypot(mx - -16.0, mz - -22.5) < 4.8) continue; // NW gate
+      for (const roof of STAGE1_ROOFS) {
+        if (pointInPolygon(mx, mz, roof.points) || distanceToPolygonEdge(mx, mz, roof.points) < 1.2) {
+          skip = true;
+          break;
+        }
       }
+      if (Math.hypot(mx - -21.5, mz - 4.0) < 5.0) skip = true; // blue splash pad
+      if (Math.hypot(mx - -6.5, mz - 11.2) < 3.6) skip = true; // toddler fort
+      if (Math.hypot(mx - -2.0, mz - 15.0) < 5.2) skip = true; // south gate
+      if (Math.hypot(mx - -26.0, mz - 12.0) < 5.2) skip = true; // SW gate
+      if (Math.hypot(mx - 10.0, mz - -4.0) < 4.8) skip = true; // east gate
+      if (Math.hypot(mx - -16.0, mz - -22.5) < 4.8) skip = true; // NW gate
+      if (skip) continue;
 
       segs.push({
         id: `fence_${fence.id}_${idx++}`,
@@ -550,27 +607,7 @@ export function buildFenceSegments(): FenceSegment[] {
     }
   }
 
-  // 2. Curving Stage 1 central slide-yard fence visible in zone3_stage1_main.jpg
-  const innerYard: Pt2[] = [
-    [-20.5, 3.0],
-    [-16.0, 2.6],
-    [-11.5, 2.8],
-    [-9.2, 5.2],
-    [-8.8, 10.5],
-  ];
-  for (let i = 0; i < innerYard.length - 1; i++) {
-    segs.push({
-      id: `fence_stage1_inner_${idx++}`,
-      x1: innerYard[i][0],
-      z1: innerYard[i][1],
-      x2: innerYard[i + 1][0],
-      z2: innerYard[i + 1][1],
-      style: "stage1_rail",
-      height: 1.0,
-    });
-  }
-
-  // 3. Stage 2 north lakeside low see-through safety fence (matches Nearmap & Wodonga Council spec!)
+  // 2. Stage 2 north lakeside low see-through safety fence (matches Nearmap & Wodonga Council spec!)
   const safetyPts: Pt2[] = [
     [-99.0, -45.4],
     [-78.0, -44.2],
@@ -629,7 +666,11 @@ function isClearForTree(x: number, z: number, extraPad = 0): boolean {
     }
   }
 
-  // Keep every Nearmap-verified hero play zone clear!
+  // Keep every Nearmap-verified hero play zone & ALL of Stage 1 playground interior clear of trees!
+  if (STAGE1_PLAYGROUND_POLY.length >= 3 && pointInPolygon(x, z, STAGE1_PLAYGROUND_POLY)) return false;
+  if (x > -32 && x < 12 && z > -26 && z < 24) return false; // Stage 1 forts, boardwalks, sails, canopies & plaza
+  if (Math.hypot(x - -6.8, z - 19.2) < 5.0) return false; // Mosaic plaza & south gate
+  if (Math.hypot(x - -12.5, z - 31.0) < 5.2) return false; // SE white triangular shade sail
   if (Math.hypot((x - STAGE2_LAWN_MOUND.x) / 9.5, (z - STAGE2_LAWN_MOUND.z) / 11.5) < 1.0) return false;
   if (x > -104 && x < -75 && z > -46 && z < -31) return false; // Ninja course
   if (x > -115 && x < -98 && z > -46 && z < -31) return false; // Outdoor gym
@@ -638,7 +679,6 @@ function isClearForTree(x: number, z: number, extraPad = 0): boolean {
   if (x > -78 && x < -66 && z > 0 && z < 12) return false; // Spider-web dome
   if (x > -69 && x < -44 && z > -41 && z < -4.5) return false; // Twin flying foxes
   if (x > -64 && x < -54 && z > -3 && z < 7) return false; // Spinny dish & snake swing
-  if (x > -10 && x < 11 && z > -22 && z < 12) return false; // Stage 1 leaf canopies & shade sails
   if (x > -50 && x < -37 && z > 28 && z < 41) return false; // Liberty Swing compound
   if (x > -42 && x < -17 && z > 18 && z < 63) return false; // South Open Playground
 
@@ -703,7 +743,7 @@ export function buildPlacedProps(): PlacedProp[] {
 
   // ── 2. Stage 1 Reusable Equipment (hero forts/boardwalks/sails/leaves in playgroundStructures.ts) ──
   props.push(
-    { propId: "boat_play_structure", x: -3.5, z: -13.5, rotY: 0.45, colliderRadius: 1.6, colliderTag: "playground" },
+    { propId: "boat_play_structure", x: -1.2, z: -10.8, rotY: 0.45, colliderRadius: 1.6, colliderTag: "playground" },
     { propId: "swing_set", x: -24.5, z: 14.5, rotY: 0.15, colliderRadius: 1.1, colliderTag: "playground" },
     // South-central picnic shelter (OSM way/1559432854)
     { propId: "small_gazebo", x: -9.8, z: 23.5, rotY: -0.32, scaleX: 1.1, scaleZ: 1.1, colliderRadius: 1.3, colliderTag: "prop" }
@@ -718,8 +758,9 @@ export function buildPlacedProps(): PlacedProp[] {
     // Basket swing centered on blue square rubber pad (-29.5, +57.0); swing bay on west bark
     { propId: "swing_set", x: -35.2, z: 48.5, rotY: 0.42, colliderRadius: 1.1, colliderTag: "playground" },
     { propId: "basket_swing", x: -29.5, z: 57.0, rotY: 0.0, colliderRadius: 1.2, colliderTag: "playground" },
-    // White triangular shade sail near south-east walkway (-12.5, +31.0)
+    // White triangular shade sail near south-east walkway (-12.5, +31.0) with centered picnic table underneath!
     { propId: "shade_sail_tri", x: -12.5, z: 31.0, rotY: 1.2, scaleX: 1.15, scaleZ: 1.15, tintHex: 0xf2f0e8 },
+    { propId: "picnic_table", x: -12.5, z: 31.0, rotY: 1.2, colliderRadius: 0.8, colliderTag: "prop" },
     // 4 small sage-green square picnic gazebos scattered in SE lawn (moderate outer detail)
     { propId: "small_gazebo", x: -19.5, z: 59.5, rotY: 0.25, colliderRadius: 1.1, colliderTag: "prop" },
     { propId: "small_gazebo", x: -6.5, z: 57.5, rotY: -0.2, colliderRadius: 1.1, colliderTag: "prop" },
@@ -727,9 +768,10 @@ export function buildPlacedProps(): PlacedProp[] {
     { propId: "small_gazebo", x: 11.0, z: 36.5, rotY: -0.35, colliderRadius: 1.1, colliderTag: "prop" }
   );
 
-  // ── 4. Moderate Outer Park Framing (shelters, oven, toilets, west sails) ──
+  // ── 4. Moderate Outer Park Framing (shelters, oven, toilets, bike racks, sails) ──
   props.push(
-    { propId: "small_gazebo", x: 28.5, z: -48.5, rotY: 0.4, scaleX: 1.4, scaleZ: 1.4, tintHex: 0xeceae0, colliderRadius: 1.5, colliderTag: "prop" },
+    // White square shade umbrella NW of Huon St car park (May 2026 Street View & Nearmap!)
+    { propId: "shade_sail_quad", x: 28.5, z: -48.5, rotY: 0.4, scaleX: 0.95, scaleZ: 0.95, tintHex: 0xf4f2ea },
     { propId: "shade_sail_quad", x: -95.3, z: 36.6, rotY: -0.18, scaleX: 1.15, scaleZ: 1.15, tintHex: 0x4ea858 },
     { propId: "shade_sail_quad", x: -108.5, z: 86.5, rotY: 0.12, scaleX: 1.15, scaleZ: 1.15, tintHex: 0x4ea858 },
     { propId: "shade_sail_quad", x: 30.0, z: 16.5, rotY: 0.35, scaleX: 1.15, scaleZ: 0.95, tintHex: 0xeeeae0 },
@@ -737,12 +779,24 @@ export function buildPlacedProps(): PlacedProp[] {
     { propId: "bbq_shelter", x: 73.9, z: -11.5, rotY: 0.9, scaleX: 1.35, scaleY: 1.05, scaleZ: 1.15, colliderRadius: 2.2, colliderTag: "prop" },
     { propId: "woodfired_oven", x: 64.5, z: -14.2, rotY: -0.8, colliderRadius: 1.6, colliderTag: "prop" }
   );
+  // 6 stainless inverted-U bike racks along Huon St car park western apex (May 2026 Street View!)
+  for (let i = 0; i < 6; i++) {
+    const t = i / 5;
+    props.push({
+      propId: "bike_rack",
+      x: 42.5 + t * 3.5,
+      z: -33.0 - t * 2.0,
+      rotY: 0.72,
+      colliderRadius: 0.35,
+      colliderTag: "pole",
+    });
+  }
   if (TOILET_BLOCK_AREA) {
     const [tx, tz] = polygonCentroid(TOILET_BLOCK_AREA.points);
     props.push({ propId: "toilet_block", x: tx, z: tz, rotY: 0.68, colliderRadius: 0 });
   }
 
-  // ── 5. Dry Rocky Creek Boulders & Edging Stones (38 instanced boulders!) ──
+  // ── 5. Dry Rocky Creek Boulders & Planted Bank Shrubs ──
   for (let i = 0; i < 38; i++) {
     const t = i / 37;
     const segIdx = Math.min(DRY_CREEK_PATH.length - 2, Math.floor(t * (DRY_CREEK_PATH.length - 1)));
@@ -768,12 +822,26 @@ export function buildPlacedProps(): PlacedProp[] {
       colliderTag: "boulder",
     });
   }
+  // 12 low dark-green shrubs dotted along dry creek banks (matching Nearmap!)
+  for (let i = 0; i < 12; i++) {
+    const t = (i + 0.35) / 12;
+    const segIdx = Math.min(DRY_CREEK_PATH.length - 2, Math.floor(t * (DRY_CREEK_PATH.length - 1)));
+    const u = t * (DRY_CREEK_PATH.length - 1) - segIdx;
+    const bx = DRY_CREEK_PATH[segIdx][0] + (DRY_CREEK_PATH[segIdx + 1][0] - DRY_CREEK_PATH[segIdx][0]) * u;
+    const bz = DRY_CREEK_PATH[segIdx][1] + (DRY_CREEK_PATH[segIdx + 1][1] - DRY_CREEK_PATH[segIdx][1]) * u;
+    const side = i % 2 === 0 ? -1 : 1;
+    const sx = bx + side * (2.6 + rng() * 2.2);
+    const sz = bz + (rng() - 0.5) * 2.0;
+    if (Math.hypot(sx - -39.2, sz - 12.7) < 4.6) continue;
+    const s = 0.68 + rng() * 0.42;
+    props.push({ propId: "bush_cluster", x: sx, z: sz, rotY: rng() * Math.PI * 2, scaleX: s, scaleY: s * 0.85, scaleZ: s });
+  }
 
   // ── 6. Real OSM POIs (benches, picnic tables, fountains, bins, bike racks, trees) ──
   const occupiedTrees: Array<[number, number, number]> = [];
   for (const poi of FOCUS_POIS) {
     if (poi.kind === "tree") {
-      if (!isClearForTree(poi.x, poi.z, -0.5)) continue;
+      if (!isClearForTree(poi.x, poi.z, 0.5)) continue;
       const roll = rng();
       const propId: PropId = roll < 0.45 ? "gum_tree" : roll < 0.85 ? "deciduous_tree" : "pine_tree";
       const s = 0.88 + rng() * 0.48;
@@ -792,6 +860,8 @@ export function buildPlacedProps(): PlacedProp[] {
     } else if (poi.kind === "bench") {
       props.push({ propId: "park_bench", x: poi.x, z: poi.z, rotY: rng() * Math.PI, colliderRadius: 0.45, colliderTag: "prop" });
     } else if (poi.kind === "picnic_table") {
+      // Skip any OSM picnic table colliding with the SE white shade sail posts!
+      if (Math.hypot(poi.x - -12.5, poi.z - 31.0) < 4.5) continue;
       props.push({ propId: "picnic_table", x: poi.x, z: poi.z, rotY: rng() * Math.PI, colliderRadius: 0.8, colliderTag: "prop" });
     } else if (poi.kind === "drinking_water") {
       props.push({ propId: "drinking_fountain", x: poi.x, z: poi.z, rotY: 0, colliderRadius: 0.35, colliderTag: "pole" });
@@ -938,6 +1008,7 @@ export function buildPlacedProps(): PlacedProp[] {
 
 /** Static circle colliders for hero structures rendered in `playgroundStructures.ts`. */
 export const HERO_COLLIDERS: Array<{ id: string; x: number; z: number; radius: number; height: number; tag: "playground" | "prop" | "pole" }> = [
+  // Stage 2 Hero Structures
   { id: "hero_monolith_tower", x: -91.5, z: -12.5, radius: 2.3, height: 7.3, tag: "playground" },
   { id: "hero_spider_dome", x: -72.0, z: 6.0, radius: 3.1, height: 3.6, tag: "playground" },
   { id: "hero_spinny_dish", x: -59.5, z: 1.5, radius: 1.5, height: 1.2, tag: "playground" },
@@ -945,9 +1016,34 @@ export const HERO_COLLIDERS: Array<{ id: string; x: number; z: number; radius: n
   { id: "hero_ff_land_a", x: -56.5, z: -11.5, radius: 0.9, height: 2.4, tag: "playground" },
   { id: "hero_ff_launch_b", x: -53.5, z: -36.5, radius: 1.1, height: 3.5, tag: "playground" },
   { id: "hero_ff_land_b", x: -47.5, z: -12.5, radius: 0.9, height: 2.4, tag: "playground" },
-  { id: "hero_south_multibay", x: -29.0, z: 28.5, radius: 2.0, height: 2.8, tag: "playground" },
+  { id: "hero_ninja_west", x: -95.0, z: -38.5, radius: 1.8, height: 3.0, tag: "playground" },
+  { id: "hero_ninja_mid", x: -86.5, z: -38.5, radius: 2.0, height: 3.0, tag: "playground" },
+  { id: "hero_ninja_east", x: -78.8, z: -38.3, radius: 2.0, height: 3.0, tag: "playground" },
+  // Stage 1 Forts & 4-Sail Pinwheel Masts
+  { id: "hero_stage1_fort_main", x: -17.1, z: 9.2, radius: 2.8, height: 3.8, tag: "playground" },
+  { id: "hero_stage1_fort_log", x: -16.8, z: -6.9, radius: 1.9, height: 4.3, tag: "playground" },
+  { id: "hero_stage1_fort_nw", x: -7.9, z: -21.2, radius: 3.2, height: 4.1, tag: "playground" },
+  { id: "hero_stage1_sail_c", x: -1.6, z: 1.4, radius: 0.35, height: 4.9, tag: "pole" },
+  { id: "hero_stage1_sail_w", x: -8.0, z: -2.0, radius: 0.3, height: 3.7, tag: "pole" },
+  { id: "hero_stage1_sail_n", x: -0.3, z: -6.0, radius: 0.3, height: 4.5, tag: "pole" },
+  { id: "hero_stage1_sail_ne", x: 8.2, z: -1.8, radius: 0.3, height: 3.8, tag: "pole" },
+  { id: "hero_stage1_sail_e", x: 9.2, z: 1.4, radius: 0.3, height: 3.9, tag: "pole" },
+  { id: "hero_stage1_sail_se", x: 8.6, z: 4.3, radius: 0.3, height: 4.1, tag: "pole" },
+  { id: "hero_stage1_sail_s", x: 0.2, z: 10.2, radius: 0.3, height: 3.6, tag: "pole" },
+  // Creek Bridge Rail Posts
+  { id: "hero_bridge_nw", x: -42.5, z: 10.5, radius: 0.45, height: 1.4, tag: "pole" },
+  { id: "hero_bridge_sw", x: -42.5, z: 13.1, radius: 0.45, height: 1.4, tag: "pole" },
+  { id: "hero_bridge_ne", x: -36.0, z: 12.3, radius: 0.45, height: 1.4, tag: "pole" },
+  { id: "hero_bridge_se", x: -36.0, z: 14.9, radius: 0.45, height: 1.4, tag: "pole" },
+  // South Open Playground Multi-Bay Climber (~14m N-S!) & Liberty Swing Compound
+  { id: "hero_south_multibay_n", x: -29.0, z: 23.0, radius: 1.5, height: 2.8, tag: "playground" },
+  { id: "hero_south_multibay_c", x: -29.0, z: 29.0, radius: 1.8, height: 2.9, tag: "playground" },
+  { id: "hero_south_multibay_s", x: -29.0, z: 35.0, radius: 1.5, height: 2.8, tag: "playground" },
   { id: "hero_liberty_swing", x: -43.5, z: 34.5, radius: 2.2, height: 3.5, tag: "playground" },
-  { id: "hero_stage1_sail_mast", x: -0.5, z: 1.2, radius: 0.35, height: 4.8, tag: "pole" },
+  { id: "hero_liberty_c0", x: -49.8, z: 33.8, radius: 0.45, height: 3.7, tag: "pole" },
+  { id: "hero_liberty_c1", x: -41.4, z: 28.4, radius: 0.45, height: 3.9, tag: "pole" },
+  { id: "hero_liberty_c2", x: -37.1, z: 35.1, radius: 0.45, height: 3.5, tag: "pole" },
+  { id: "hero_liberty_c3", x: -45.6, z: 40.5, radius: 0.45, height: 3.7, tag: "pole" },
 ];
 
 export {
