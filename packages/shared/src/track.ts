@@ -70,6 +70,10 @@ export type ColliderDef =
       z: number;
       radius: number;
       height: number;
+      /** Optional lower Y bound (m) for elevation-aware 3D multi-level collisions. */
+      minY?: number;
+      /** Optional upper Y bound (m) for elevation-aware 3D multi-level collisions. */
+      maxY?: number;
       tag: "tree" | "boulder" | "pole" | "playground" | "prop";
     }
   | {
@@ -81,6 +85,10 @@ export type ColliderDef =
       z2: number;
       thickness: number;
       height: number;
+      /** Optional lower Y bound (m) for elevation-aware 3D multi-level collisions. */
+      minY?: number;
+      /** Optional upper Y bound (m) for elevation-aware 3D multi-level collisions. */
+      maxY?: number;
       tag: "fence" | "wall" | "rail" | "building";
     };
 

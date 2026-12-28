@@ -81,9 +81,9 @@ export interface MapBuildOptions {
 
 export interface SpatialQuery {
   /** O(1) rasterized lookup used every physics frame by gameplay & server. */
-  getSurfaceAt(x: number, z: number): SurfaceType;
-  /** O(1) interpolated height lookup matching rendered terrain & elevated boardwalks. */
-  getGroundHeightAt(x: number, z: number): number;
+  getSurfaceAt(x: number, z: number, currentY?: number): SurfaceType;
+  /** Interpolated height lookup matching terrain, elevated boardwalks, fort decks, ramps & slides. */
+  getGroundHeightAt(x: number, z: number, currentY?: number): number;
   /** Closest safe respawn point on the default playground loop for water OOB recovery. */
   getNearestRespawn(x: number, z: number): { x: number; y: number; z: number; yaw: number };
 }

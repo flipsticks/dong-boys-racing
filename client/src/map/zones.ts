@@ -607,20 +607,22 @@ export function buildFenceSegments(): FenceSegment[] {
     }
   }
 
-  // 2. Stage 2 north lakeside low see-through safety fence (matches Nearmap & Wodonga Council spec!)
-  const safetyPts: Pt2[] = [
-    [-99.0, -45.4],
-    [-78.0, -44.2],
-    [-58.0, -42.4],
-    [-38.0, -41.4],
+  // 2. Stage 2 north lakeside low see-through safety fence — with 2 wide 4.5m open pedestrian entry gates
+  //    so RC cars can veer right off the Start/Finish straight into Ninja Warrior / Monolith / Flying Fox!
+  const safetySpans: Array<[Pt2, Pt2]> = [
+    [[-99.0, -45.4], [-90.5, -44.9]], // West of Ninja Warrior gate
+    [[-85.5, -44.6], [-78.0, -44.2]], // East of Ninja Warrior gate
+    [[-78.0, -44.2], [-58.0, -42.4]], // Center lakeside rail
+    [[-58.0, -42.4], [-54.5, -42.2]], // West of Flying Fox / Stage 2 gate
+    [[-49.5, -42.0], [-38.0, -41.4]], // East of Flying Fox / Stage 2 gate
   ];
-  for (let i = 0; i < safetyPts.length - 1; i++) {
+  for (const [a, b] of safetySpans) {
     segs.push({
       id: `fence_safety_${idx++}`,
-      x1: safetyPts[i][0],
-      z1: safetyPts[i][1],
-      x2: safetyPts[i + 1][0],
-      z2: safetyPts[i + 1][1],
+      x1: a[0],
+      z1: a[1],
+      x2: b[0],
+      z2: b[1],
       style: "safety_low",
       height: 0.9,
     });
@@ -1021,10 +1023,7 @@ export const HERO_COLLIDERS: Array<{ id: string; x: number; z: number; radius: n
   { id: "hero_ninja_west", x: -95.0, z: -38.5, radius: 1.8, height: 3.0, tag: "playground" },
   { id: "hero_ninja_mid", x: -86.5, z: -38.5, radius: 2.0, height: 3.0, tag: "playground" },
   { id: "hero_ninja_east", x: -78.8, z: -38.3, radius: 2.0, height: 3.0, tag: "playground" },
-  // Stage 1 Forts & 4-Sail Pinwheel Masts
-  { id: "hero_stage1_fort_main", x: -17.1, z: 9.2, radius: 2.8, height: 3.8, tag: "playground" },
-  { id: "hero_stage1_fort_log", x: -16.8, z: -6.9, radius: 1.9, height: 4.3, tag: "playground" },
-  { id: "hero_stage1_fort_nw", x: -7.9, z: -21.2, radius: 3.2, height: 4.1, tag: "playground" },
+  // Stage 1 4-Sail Pinwheel Masts (forts use elevation-aware deck/post colliders in playgroundColliders.ts!)
   { id: "hero_stage1_sail_c", x: -1.6, z: 1.4, radius: 0.35, height: 4.9, tag: "pole" },
   { id: "hero_stage1_sail_w", x: -8.0, z: -2.0, radius: 0.3, height: 3.7, tag: "pole" },
   { id: "hero_stage1_sail_n", x: -0.3, z: -6.0, radius: 0.3, height: 4.5, tag: "pole" },
@@ -1037,11 +1036,8 @@ export const HERO_COLLIDERS: Array<{ id: string; x: number; z: number; radius: n
   { id: "hero_bridge_sw", x: -42.5, z: 13.1, radius: 0.45, height: 1.4, tag: "pole" },
   { id: "hero_bridge_ne", x: -36.0, z: 12.3, radius: 0.45, height: 1.4, tag: "pole" },
   { id: "hero_bridge_se", x: -36.0, z: 14.9, radius: 0.45, height: 1.4, tag: "pole" },
-  // South Open Playground Multi-Bay Climber (~14m N-S!) & Liberty Swing Compound
-  { id: "hero_south_multibay_n", x: -29.0, z: 23.0, radius: 1.5, height: 2.8, tag: "playground" },
-  { id: "hero_south_multibay_c", x: -29.0, z: 29.0, radius: 1.8, height: 2.9, tag: "playground" },
-  { id: "hero_south_multibay_s", x: -29.0, z: 35.0, radius: 1.5, height: 2.8, tag: "playground" },
-  { id: "hero_liberty_swing", x: -43.5, z: 34.5, radius: 2.2, height: 3.5, tag: "playground" },
+  // Liberty Swing Compound (South Multi-Bay Climber posts & Liberty fences live in playgroundColliders.ts!)
+  { id: "hero_liberty_swing", x: -43.5, z: 34.5, radius: 1.75, height: 3.5, tag: "playground" },
   { id: "hero_liberty_c0", x: -49.8, z: 33.8, radius: 0.45, height: 3.7, tag: "pole" },
   { id: "hero_liberty_c1", x: -41.4, z: 28.4, radius: 0.45, height: 3.9, tag: "pole" },
   { id: "hero_liberty_c2", x: -37.1, z: 35.1, radius: 0.45, height: 3.5, tag: "pole" },

@@ -303,15 +303,18 @@
         transform: translateY(0);
       }
 
-      /* TOP-RIGHT: Audio / Graphics / Tuner Toggle Pill (compact so zero overlap at 1280px!) */
+      /* TOP-RIGHT: Audio / Graphics / Playground / Tuner Toggle Pill (wraps cleanly on narrow panes!) */
       #top-right-controls {
         position: absolute;
         top: 14px;
         right: 14px;
         display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
         align-items: center;
         gap: 5px;
         padding: 5px 7px;
+        max-width: calc(50vw - 155px);
       }
 
       .pill-btn {
@@ -862,6 +865,7 @@
           title="Master Volume"
         />
         <button id="btn-shadows-toggle" type="button" class="pill-btn">☀ Shadows: ON</button>
+        <button id="btn-playground-mode" type="button" class="pill-btn" title="Jump into Playground Free-Roam spots (Press P)">🛝 Playground</button>
         <button id="btn-toggle-tuner" type="button" class="pill-btn">⚙ Tuner</button>
       </div>
 

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { ItemPadDef, StartSlotDef, SurfaceType, TrackDefinition, TrackWaypoint } from "@dbr/shared";
 import { buildBelvoirParkMap, type BuiltMap } from "../map";
+import { samplePlaygroundSurface } from "../map/playgroundColliders";
 import type { ProvingGroundData } from "../gameplay/sim/provingGround";
 import {
   createEskyCoolerMesh,
@@ -297,18 +298,23 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
     patches: [],
     arenaHalfWidth: Math.max(Math.abs(track.bounds.minX), Math.abs(track.bounds.maxX)),
     arenaHalfDepth: Math.max(Math.abs(track.bounds.minZ), Math.abs(track.bounds.maxZ)),
-    getSurfaceAt(x: number, z: number): SurfaceType {
+    getSurfaceAt(x: number, z: number, currentY?: number): SurfaceType {
       const baseSurf = builtMap.getSurfaceAt(x, z);
       if (baseSurf === "water_oob") return "water_oob";
       // Inside the witch's hats & kerbs: exact Bitumen / Packed Dirt / Loose Sand surface!
       const code = getTrackGridCode(x, z);
       if (code !== SURFACE_CODE_OUTSIDE) return gridCodeToSurface(code);
-      // Outside the witch's hats: thick grass slowdown (preserve sand if in playground pit)
-      if (baseSurf === "sand_playground") return "sand_playground";
+      // On an elevated playground boardwalk, fort deck, timber ramp, or slide: crisp full-grip surface!
+      const pg = samplePlaygroundSurface(x, z, currentY);
+      if (pg.onStructure) return pg.surface;
+      // Outside the witch's hats: preserve park footpaths/boardwalks/sand, otherwise thick grass
+      if (baseSurf === "path_paved" || baseSurf === "boardwalk" || baseSurf === "sand_playground") {
+        return baseSurf;
+      }
       return "grass";
     },
-    getHeightAt(x: number, z: number): number {
-      const baseY = builtMap.getGroundHeightAt(x, z);
+    getHeightAt(x: number, z: number, currentY?: number): number {
+      const baseY = builtMap.getGroundHeightAt(x, z, currentY);
       return getTrackGridCode(x, z) !== SURFACE_CODE_OUTSIDE ? baseY + ROAD_LIFT : baseY;
     },
     getNearestRespawn(x: number, z: number) {

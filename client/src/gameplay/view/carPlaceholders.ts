@@ -903,8 +903,8 @@ export function updateCarRigVisuals(
   const localFwdAccel = car.accelFwd;
   const localLatAccel = car.accelLat;
 
-  // Subtle arcade body roll & pitch (squat on accel, lean into corners/drifts)
-  const targetPitch = Math.max(-0.08, Math.min(0.09, localFwdAccel * 0.0022));
+  // Subtle arcade body roll & pitch (squat on accel + ramp/slide slope pitch tilt!)
+  const targetPitch = Math.max(-0.08, Math.min(0.09, localFwdAccel * 0.0022)) + car.groundPitch;
   const targetRoll = Math.max(
     -0.14,
     Math.min(0.14, -car.lateralSpeed * 0.015 + car.steerAngle * 0.11)

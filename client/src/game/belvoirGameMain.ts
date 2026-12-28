@@ -212,6 +212,67 @@ function bootBelvoirGame(): void {
   if (wpParam !== null && Number.isFinite(Number(wpParam))) {
     jumpToWaypoint(Math.floor(Number(wpParam)));
   }
+
+  // Playground Explorer quick-jump spots (Boardwalk/Slides, Log Tower, Toddler Fort, Creek Bridge, South Climber)
+  const PLAYGROUND_SPOTS: ReadonlyArray<{ label: string; x: number; z: number; aimX: number; aimZ: number }> = [
+    { label: "STAGE 1 MAIN BOARDWALK & SLIDES", x: -11.9, z: -15.7, aimX: -19.74, aimZ: -12.21 },
+    { label: "STAGE 1 LOG TOWER STAIRS & SLIDE", x: -10.5, z: -3.7, aimX: -15.2, aimZ: -5.6 },
+    { label: "STAGE 1 TODDLER RAMP & YELLOW SLIDE", x: -6.1, z: 6.2, aimX: -6.1, aimZ: 10.0 },
+    { label: "WOODEN CREEK BRIDGE → STAGE 2", x: -33.2, z: 14.2, aimX: -43.0, aimZ: 11.8 },
+    { label: "SOUTH CLIMBER RAMP & LIBERTY SWING", x: -29.0, z: 39.2, aimX: -29.0, aimZ: 35.3 },
+  ];
+  let playgroundSpotIdx = -1;
+
+  function jumpToPlaygroundSpot(idx: number): void {
+    const spot = PLAYGROUND_SPOTS[idx];
+    const yaw = Math.atan2(-(spot.aimX - spot.x), -(spot.aimZ - spot.z));
+    const p = sim.player;
+    p.x = spot.x;
+    p.z = spot.z;
+    p.y = sim.world.getHeightAt(spot.x, spot.z, 0);
+    p.yaw = yaw;
+    p.prevX = p.x;
+    p.prevY = p.y;
+    p.prevZ = p.z;
+    p.prevYaw = yaw;
+    p.vx = 0;
+    p.vy = 0;
+    p.vz = 0;
+    p.drifting = false;
+    p.driftTier = 0;
+    p.offTrackSec = 0;
+    sim.countdownSec = 0;
+    sim.countdownStage = 0;
+    sim.events.length = 0;
+    const cdEl = document.getElementById("hud-countdown");
+    if (cdEl) cdEl.classList.remove("show");
+    sim.aiEnabled = false;
+    chaseCam.reset(p);
+    hud.showBanner(`PLAYGROUND FREE-ROAM: ${spot.label}`, "#34D399", 2.4);
+  }
+
+  const pgBtn = document.getElementById("btn-playground-mode") as HTMLButtonElement | null;
+  function cyclePlaygroundExplorer(): void {
+    audio.unlock();
+    audio.playUiClick();
+    playgroundSpotIdx++;
+    if (playgroundSpotIdx >= PLAYGROUND_SPOTS.length) {
+      playgroundSpotIdx = -1;
+      sim.aiEnabled = true;
+      sim.reset(sim.player.tuningId);
+      skidmarks.clear();
+      syncCarRigs();
+      chaseCam.reset(sim.player);
+      if (pgBtn) pgBtn.textContent = "🛝 Playground";
+      hud.showBanner("BACK TO BELVOIR PARK RACE GRID", "#F59E0B", 1.8);
+    } else {
+      jumpToPlaygroundSpot(playgroundSpotIdx);
+      if (pgBtn) pgBtn.textContent = `🛝 Spot ${playgroundSpotIdx + 1}/${PLAYGROUND_SPOTS.length}`;
+    }
+    pgBtn?.blur();
+  }
+  pgBtn?.addEventListener("click", cyclePlaygroundExplorer);
+
   const demoMode = searchParams.get("demo"); // optional QA preview: "brake" | "reverse" | "thong_slam" | "shield" | "snag"
   for (const { rig } of carRigs.values()) {
     rig.shieldStyle = "startrek";
@@ -300,6 +361,13 @@ function bootBelvoirGame(): void {
     },
   });
 
+  if (searchParams.get("mode") === "playground") {
+    const spotArg = Number(searchParams.get("spot") ?? "0");
+    playgroundSpotIdx = Number.isFinite(spotArg) ? Math.max(0, Math.min(PLAYGROUND_SPOTS.length - 1, Math.floor(spotArg))) : 0;
+    jumpToPlaygroundSpot(playgroundSpotIdx);
+    if (pgBtn) pgBtn.textContent = `🛝 Spot ${playgroundSpotIdx + 1}/${PLAYGROUND_SPOTS.length}`;
+  }
+
   // 6. Keyboard Controls
   const keysDown = new Set<string>();
   let lookBackHeld = false;
@@ -351,6 +419,8 @@ function bootBelvoirGame(): void {
         sim.respawnPlayer();
         chaseCam.reset(sim.player);
         hud.showBanner("RESPAWNED ON TRACK", "#60A5FA", 1.0);
+      } else if (e.code === "KeyP") {
+        cyclePlaygroundExplorer();
       }
     }
   });

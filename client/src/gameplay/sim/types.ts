@@ -291,6 +291,8 @@ export interface SimCarState {
   offTrackSec: number;
   /** 0..1 intensity of vector cornering speed scrub (drives subtle tire-scrub dust/feedback). */
   cornerScrub: number;
+  /** Visual ground/ramp pitch angle (rad, positive = nose up climbing ramp/slide). */
+  groundPitch: number;
 
   /** Progress & race standings. */
   lap: number;
@@ -409,8 +411,8 @@ export type SimEvent =
 
 export interface ProvingGroundQuery {
   track: TrackDefinition;
-  getSurfaceAt(x: number, z: number): SurfaceType;
-  getHeightAt(x: number, z: number): number;
+  getSurfaceAt(x: number, z: number, currentY?: number): SurfaceType;
+  getHeightAt(x: number, z: number, currentY?: number): number;
   getNearestRespawn(x: number, z: number): { position: Vec3; yaw: number };
   getClosestWaypointIndex(x: number, z: number): number;
 }

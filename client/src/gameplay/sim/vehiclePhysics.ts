@@ -49,10 +49,10 @@ export function stepVehicle(
   const startVx = car.vx;
   const startVz = car.vz;
 
-  // 1. Sample current ground surface, elevation & Handling-mitigated road grip
-  const surface = world.getSurfaceAt(car.x, car.z);
-  const groundY = world.getHeightAt(car.x, car.z);
-  const isGrounded = car.y <= groundY + 0.12;
+  // 1. Sample current ground surface, multi-level elevation & Handling-mitigated road grip
+  const surface = world.getSurfaceAt(car.x, car.z, car.y);
+  const groundY = world.getHeightAt(car.x, car.z, car.y);
+  const isGrounded = car.y <= groundY + 0.14;
   const surfProps = SURFACE_PROPERTIES[surface];
 
   // Higher Handling stat cuts low-grip surface penalties by up to 65% AND cuts cornering speed scrub!
@@ -225,7 +225,14 @@ export function stepVehicle(
       }
     }
 
-    // 6. Longitudinal acceleration / braking / reverse + Vector Cornering Speed Scrub
+    // 6. Longitudinal acceleration / braking / reverse + Vector Cornering Speed Scrub + Realistic Slope Physics
+    const probeDist = 0.38;
+    const hAhead = world.getHeightAt(car.x + fx * probeDist, car.z + fz * probeDist, car.y);
+    const hBehind = world.getHeightAt(car.x - fx * probeDist, car.z - fz * probeDist, car.y);
+    const rawGrade = isGrounded ? clamp((hAhead - hBehind) / (probeDist * 2), -0.58, 0.58) : 0;
+    const targetPitch = Math.atan(rawGrade);
+    car.groundPitch += (targetPitch - car.groundPitch) * Math.min(1, dt * 14);
+
     // Turning hard projects forward momentum against lateral tire slip (sin β = |vLat|/|v| + steer load).
     // 1/5 Handling scrubs ~23% speed at full lock; 5/5 Handling scrubs only ~5%; clean drifting cuts scrub in half!
     const slipSin = Math.abs(vLateral) / Math.max(3.5, Math.hypot(vForward, vLateral));
@@ -235,7 +242,9 @@ export function stepVehicle(
     const speedFactor = clamp(Math.abs(vForward) / (params.baseTopSpeed * 0.45), 0, 1);
     const scrubFrac = isBoosting ? 0 : maxScrubFrac * turnLoad * driftRelief * speedFactor;
     car.cornerScrub = clamp(scrubFrac / 0.16, 0, 1);
-    const cornerSpeedCap = maxForwardSpeed * (1.0 - scrubFrac);
+    // Downhill slopes (slides/ramps) allow thrilling extra downhill overspeed (+28% max)!
+    const downhillBonus = rawGrade < -0.06 ? 1.0 + Math.min(0.28, -rawGrade * 0.65) : 1.0;
+    const cornerSpeedCap = maxForwardSpeed * (1.0 - scrubFrac) * downhillBonus;
 
     const straightBraking = input.brakeDrift && !car.drifting;
     car.braking = straightBraking || (reverse > 0.05 && vForward > 0.8);
@@ -264,6 +273,17 @@ export function stepVehicle(
       }
     } else {
       vForward = approach(vForward, 0, params.coastDeceleration * surfaceDragMult * dt);
+    }
+
+    // Realistic slope gravity along heading: fast downhill boost on slides, uphill momentum challenge on climbs!
+    if (isGrounded && Math.abs(rawGrade) > 0.05) {
+      if (rawGrade < 0) {
+        // Downhill slide/ramp gravity boost
+        vForward = Math.min(cornerSpeedCap, vForward + -rawGrade * params.gravity * 0.78 * dt);
+      } else if (!isBoosting) {
+        // Steep uphill climb resistance (car needs momentum or throttle punch!)
+        vForward -= rawGrade * params.gravity * 0.44 * dt;
+      }
     }
 
     // Energetic speed preservation while drifting (still respects halved drift scrub!)
@@ -329,21 +349,21 @@ export function stepVehicle(
     car.effectiveGrip = clamp(effectiveSurfaceGrip - slipPenalty - driftPenalty + boostGripBonus, 0.1, 1.0);
   }
 
-  // 9. Vertical hop & gravity
+  // 9. Integrate XZ position first, then sample multi-level ground height & gravity
+  car.x += car.vx * dt;
+  car.z += car.vz * dt;
+
+  const nextGroundY = world.getHeightAt(car.x, car.z, car.y);
   car.vy -= params.gravity * dt;
   car.y += car.vy * dt;
-  const nextGroundY = world.getHeightAt(car.x, car.z);
-  if (car.y <= nextGroundY) {
+  // Hug downhill slides smoothly (within 0.16m drop), while steeper lips launch into a clean RC jump!
+  if (car.y <= nextGroundY || (isGrounded && car.vy <= 0.1 && nextGroundY < car.y && car.y - nextGroundY <= 0.16)) {
     car.y = nextGroundY;
     car.vy = 0;
   }
 
-  // 10. Integrate XZ position
-  car.x += car.vx * dt;
-  car.z += car.vz * dt;
-
-  // 11. Static collider resolution (bouncy arcade walls so you never get stuck)
-  resolveStaticCollisions(car, world.track.colliders, params.carRadius, events);
+  // 11. Elevation-aware 3D static collider resolution (minY/maxY lets cars drive ON decks & UNDER overhead rails!)
+  resolveStaticCollisions(car, world.track.colliders, params.carRadius, params.entityScale, events);
 
   // 12. Update telemetry & fixed-step accelerations (jitter-free body pitch/roll & antenna!)
   const finalFwd = getForwardVector(car.yaw);
@@ -366,9 +386,14 @@ function resolveStaticCollisions(
   car: SimCarState,
   colliders: ColliderDef[],
   carRadius: number,
+  entityScale: number,
   events: SimEvent[]
 ): void {
+  const carMinY = car.y;
+  const carMaxY = car.y + 1.55 * entityScale;
   for (const col of colliders) {
+    if (col.minY !== undefined && carMaxY < col.minY) continue;
+    if (col.maxY !== undefined && carMinY > col.maxY) continue;
     if (col.kind === "circle") {
       const dx = car.x - col.x;
       const dz = car.z - col.z;

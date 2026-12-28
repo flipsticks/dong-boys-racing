@@ -207,10 +207,10 @@ export const TUNING_PRESETS: readonly TuningPreset[] = [
   {
     id: "acceleration",
     label: "Acceleration",
-    description: "Fast straight speed & explosive launches; scrubs corners harder than Handling, then rockets back.",
-    bars: { speed: 4, acceleration: 5, handling: 2 },
+    description: "Explosive launches & snappy recovery; scrubs corners harder than Handling, then rockets back.",
+    bars: { speed: 3, acceleration: 5, handling: 2 },
     multipliers: {
-      topSpeed: 1.05,
+      topSpeed: 0.98,
       acceleration: 1.26,
       handling: 0.88,
       driftGrip: 0.90,
@@ -220,11 +220,11 @@ export const TUNING_PRESETS: readonly TuningPreset[] = [
   {
     id: "handling",
     label: "Handling",
-    description: "Carves tight corners with minimal speed scrub and glides over dirt & sand with punchy exits.",
-    bars: { speed: 2, acceleration: 4, handling: 5 },
+    description: "Carves tight corners with minimal speed scrub and glides over dirt & sand with steady exits.",
+    bars: { speed: 2, acceleration: 3, handling: 5 },
     multipliers: {
       topSpeed: 0.91,
-      acceleration: 1.14,
+      acceleration: 1.04,
       handling: 1.26,
       driftGrip: 1.24,
       boostPower: 1.02,

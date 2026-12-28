@@ -39,6 +39,7 @@ import {
   sampleBaseTerrainHeight,
   sampleBoardwalkElevation,
 } from "./zones";
+import { buildPlaygroundColliders, samplePlaygroundSurface } from "./playgroundColliders";
 import type { SpatialQuery } from "./types";
 
 const SURFACE_TO_CODE: Record<SurfaceType, number> = {
@@ -329,6 +330,11 @@ function buildScaledTrackAndQuery(scale?: Partial<ScaleOverrides>): {
     });
   }
 
+  // Elevation-aware 3D playground colliders (fort decks, open slide portals, chute rails, Liberty fences, etc.)
+  for (const pc of buildPlaygroundColliders(ws)) {
+    colliders.push(pc);
+  }
+
   // Fences (with real gate openings preserved)
   for (const f of buildFenceSegments()) {
     colliders.push({
@@ -464,9 +470,13 @@ function buildScaledTrackAndQuery(scale?: Partial<ScaleOverrides>): {
   // O(1) spatial query backed by cached 1.0m raster grid
   const grid = getOrBuildRasterGrid();
   const query: SpatialQuery = {
-    getSurfaceAt(x: number, z: number): SurfaceType {
+    getSurfaceAt(x: number, z: number, currentY?: number): SurfaceType {
       const rx = x / ws;
       const rz = z / ws;
+      const pg = samplePlaygroundSurface(rx, rz, currentY !== undefined ? currentY / ws : undefined);
+      if (pg.onStructure) {
+        return pg.surface;
+      }
       const cx = Math.round((rx - grid.minX) / grid.step);
       const cz = Math.round((rz - grid.minZ) / grid.step);
       if (cx >= 0 && cx < grid.cols && cz >= 0 && cz < grid.rows) {
@@ -474,9 +484,13 @@ function buildScaledTrackAndQuery(scale?: Partial<ScaleOverrides>): {
       }
       return computeSurfaceRaw(rx, rz);
     },
-    getGroundHeightAt(x: number, z: number): number {
+    getGroundHeightAt(x: number, z: number, currentY?: number): number {
       const rx = x / ws;
       const rz = z / ws;
+      const pg = samplePlaygroundSurface(rx, rz, currentY !== undefined ? currentY / ws : undefined);
+      if (pg.onStructure) {
+        return pg.y * ws;
+      }
       const fx = (rx - grid.minX) / grid.step;
       const fz = (rz - grid.minZ) / grid.step;
       const ix = Math.floor(fx);
