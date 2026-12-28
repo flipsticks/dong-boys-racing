@@ -10,6 +10,8 @@
   "scripts": {
     "dev:map": "npm --workspace @dbr/client run dev -- --open /map-viewer.html",
     "dev:models": "npm --workspace @dbr/client run dev -- --open /models-viewer.html",
+    "dev:sandbox": "npm --workspace @dbr/client run dev:open",
+    "dev:sandbox:headless": "npm --workspace @dbr/client run dev",
     "dev:client": "npm --workspace @dbr/client run dev",
     "build:client": "npm --workspace @dbr/client run build",
     "typecheck": "npm --workspace @dbr/shared run typecheck && npm --workspace @dbr/client run typecheck"

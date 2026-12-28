@@ -11,6 +11,8 @@ const candidateEntries = [
   "map-viewer.html",
   "models-viewer.html",
   "sandbox.html",
+  "fizz-mockups.html",
+  "snag-mockups.html",
 ] as const;
 
 const rollupInput: Record<string, string> = {};
@@ -23,12 +25,14 @@ for (const entry of candidateEntries) {
 
 export default defineConfig({
   root: __dirname,
+  publicDir: path.resolve(repoRoot, "assets"),
   resolve: {
     alias: {
       "@dbr/shared": path.resolve(repoRoot, "packages/shared/src/index.ts"),
     },
   },
   server: {
+    port: 5173,
     fs: {
       allow: [repoRoot],
     },

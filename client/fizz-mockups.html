@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Fizz Turbo — 3 Side-Pour Can Animation Attempts</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background: #141a22;
+        color: #f8fafc;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        overflow: hidden;
+      }
+      #header {
+        height: 52px;
+        padding: 0 20px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        background: #1a2330;
+        border-bottom: 2px solid rgba(255, 255, 255, 0.12);
+      }
+      #header h1 {
+        margin: 0;
+        font-size: 17px;
+        font-weight: 800;
+      }
+      #header span {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        color: #94a3b8;
+      }
+      #grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 12px;
+        padding: 12px;
+        width: 100vw;
+        height: calc(100vh - 52px);
+      }
+      .card {
+        position: relative;
+        background: #1f2937;
+        border: 2px solid rgba(255, 255, 255, 0.18);
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      .card canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      .badge {
+        position: absolute;
+        top: 10px;
+        left: 10px;
+        right: 10px;
+        background: rgba(15, 23, 42, 0.88);
+        border: 1.5px solid #facc15;
+        border-radius: 9px;
+        padding: 7px 11px;
+        pointer-events: none;
+      }
+      .badge-num {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11px;
+        font-weight: 900;
+        color: #facc15;
+        text-transform: uppercase;
+      }
+      .badge-title {
+        font-size: 14px;
+        font-weight: 800;
+        color: #ffffff;
+        margin-top: 2px;
+      }
+      .badge-desc {
+        font-size: 11.5px;
+        color: #cbd5e1;
+        margin-top: 3px;
+        line-height: 1.35;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="header">
+      <h1>🥫 Fizz Turbo — 3 Side-Pour Lemonade Can Attempts (Chase Camera View)</h1>
+      <span>Rotated 90° sideways so the can profile &amp; pour stream read clearly from behind the car</span>
+    </div>
+    <div id="grid">
+      <div class="card" id="attempt-1">
+        <div class="badge">
+          <div class="badge-num">Attempt 1</div>
+          <div class="badge-title">High Side-Hover Pour (Right → Roof)</div>
+          <div class="badge-desc">Can hovers off the right shoulder rotated 90° sideways, tilting left to pour a crisp diagonal stream straight onto the roof &amp; cabin.</div>
+        </div>
+      </div>
+      <div class="card" id="attempt-2">
+        <div class="badge">
+          <div class="badge-num">Attempt 2</div>
+          <div class="badge-title">Pit-Stop Side Fuel-Cap Refuel</div>
+          <div class="badge-desc">Can drops lower beside the right rear fender tilted 90° straight into the car's flank like chugging lemonade right into the tank, with frothy splash.</div>
+        </div>
+      </div>
+      <div class="card" id="attempt-3">
+        <div class="badge">
+          <div class="badge-num">Attempt 3</div>
+          <div class="badge-title">Hero Waterfall Arc Pour (Side → Engine Bay)</div>
+          <div class="badge-desc">Oversized can perched high on the right tilted sideways with a curved fizzy waterfall arc pouring straight into the rear deck &amp; bubbles popping off.</div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/gameplay/fizzMockupsMain.ts"></script>
+  </body>
+</html>
