@@ -5,11 +5,11 @@
  * Performance is chosen independently via simple pre-race TuningPresetId.
  */
 
-export type BuiltInCarId = "mx5_nd" | "subaru_xv";
+export type BuiltInCarId = "mx5_nd" | "subaru_xv" | "commodore_2006" | "hilux_2020" | "falcon_2012" | "festiva_1999" | "i30_2015";
 /** Open string union so additional user-requested cars can be registered cleanly. */
 export type CarId = BuiltInCarId | (string & {});
 
-export type CarColorId = "red" | "blue" | "orange" | "yellow" | (string & {});
+export type CarColorId = "red" | "dark_green" | "blue" | "purple" | "orange" | "yellow" | "white" | "light_blue" | "green" | (string & {});
 
 export interface CarColorVariant {
   id: CarColorId;
@@ -53,7 +53,7 @@ export const CAR_CATALOG: readonly CarDefinition[] = [
     defaultColorId: "red",
     colors: [
       { id: "red", label: "Soul Red", bodyHex: "#C92A2A", accentHex: "#FF5A26" },
-      { id: "blue", label: "Racing Blue", bodyHex: "#2563EB", accentHex: "#60A5FA" },
+      { id: "dark_green", label: "Dark Green", bodyHex: "#174B3A", accentHex: "#D9B85F" },
     ],
     rcMods: ["Rear-mounted flexible RC whip antenna with bright tip"],
   },
@@ -66,12 +66,80 @@ export const CAR_CATALOG: readonly CarDefinition[] = [
     canonicalLength: 4.46,
     canonicalWidth: 1.80,
     canonicalHeight: 1.60,
-    defaultColorId: "orange",
+    defaultColorId: "yellow",
     colors: [
       { id: "orange", label: "Sunshine Orange", bodyHex: "#EA580C", accentHex: "#FDBA74" },
-      { id: "yellow", label: "Sunburst Yellow", bodyHex: "#EAB308", accentHex: "#FEF08A" },
+      { id: "yellow", label: "Sunshine Yellow", bodyHex: "#EAB308", accentHex: "#FEF08A" },
     ],
     rcMods: ["Rear-mounted flexible RC whip antenna with bright tip"],
+  },
+  {
+    id: "commodore_2006",
+    displayName: "Holden Commodore (2006)",
+    realWorldRef: "2006 Holden Commodore VE sedan",
+    tagline: "Broad-shouldered Aussie sedan with a springy RC whip antenna.",
+    modelAssetKey: "car_commodore_2006",
+    canonicalLength: 4.90,
+    canonicalWidth: 1.90,
+    canonicalHeight: 1.47,
+    defaultColorId: "blue",
+    colors: [
+      { id: "blue", label: "Blue", bodyHex: "#2859A6", accentHex: "#76B5EC" },
+      { id: "purple", label: "Purple", bodyHex: "#673A8A", accentHex: "#C5A2E4" },
+    ],
+    rcMods: ["Rear-mounted flexible RC whip antenna with bright tip"],
+  },
+  {
+    id: "hilux_2020", displayName: "Toyota HiLux 4×4 (2020)",
+    realWorldRef: "Toyota HiLux SR5 double cab 4x4",
+    tagline: "Raised dual cab with side steps and a lined tub.",
+    modelAssetKey: "car_hilux_2020",
+    canonicalLength: 5.325, canonicalWidth: 1.855, canonicalHeight: 1.815,
+    defaultColorId: "white",
+    colors: [
+      {id:"white",label:"White",bodyHex:"#F7FAFF",accentHex:"#F27132"},
+      {id:"red",label:"Red",bodyHex:"#DC252B",accentHex:"#FFD656"},
+    ],
+    rcMods: ["Roof-mounted RC whip antenna"],
+  },
+  {
+    id: "falcon_2012", displayName: "Ford Falcon Ute (2012)",
+    realWorldRef: "Ford FG Mk II XR6 Styleside Ute",
+    tagline: "Low single cab with a long open tray.",
+    modelAssetKey: "car_falcon_2012",
+    canonicalLength: 5.382, canonicalWidth: 1.934, canonicalHeight: 1.493,
+    defaultColorId: "light_blue",
+    colors: [
+      {id:"light_blue",label:"Light Blue",bodyHex:"#80D4FF",accentHex:"#FFD656"},
+      {id:"red",label:"Red",bodyHex:"#DE242D",accentHex:"#FFE586"},
+    ],
+    rcMods: ["Roof-mounted RC whip antenna"],
+  },
+  {
+    id: "festiva_1999", displayName: "Ford Festiva (1999)",
+    realWorldRef: "Ford Festiva WF GLXi five-door hatch",
+    tagline: "Compact five-door with a curved roof and slotted wheel covers.",
+    modelAssetKey: "car_festiva_1999",
+    canonicalLength: 3.81, canonicalWidth: 1.665, canonicalHeight: 1.425,
+    defaultColorId: "blue",
+    colors: [
+      {id:"blue",label:"Blue",bodyHex:"#2982D6",accentHex:"#FFC735"},
+      {id:"green",label:"Green",bodyHex:"#27A45A",accentHex:"#FFCF40"},
+    ],
+    rcMods: ["Roof-mounted RC whip antenna"],
+  },
+  {
+    id: "i30_2015", displayName: "Hyundai i30 (2015)",
+    realWorldRef: "Hyundai i30 GD Series II five-door hatch",
+    tagline: "Swept headlights and a rising shoulder line with a short roof spoiler.",
+    modelAssetKey: "car_i30_2015",
+    canonicalLength: 4.30, canonicalWidth: 1.78, canonicalHeight: 1.47,
+    defaultColorId: "white",
+    colors: [
+      {id:"white",label:"White",bodyHex:"#F8FAFD",accentHex:"#408AFF"},
+      {id:"orange",label:"Orange",bodyHex:"#FF701B",accentHex:"#FFE454"},
+    ],
+    rcMods: ["Roof-mounted RC whip antenna"],
   },
 ];
 
