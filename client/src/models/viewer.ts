@@ -1,3 +1,5 @@
+import { createSunscreen } from "./sunscreen.js";
+import { fizzEffect } from "./fizz.js";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { CAR_CATALOG, type CarId } from "@dbr/shared";
@@ -60,6 +62,50 @@ function updatePaintOptions() {
   }));
   paint.value = definition.defaultColorId;
 }
+const sunscreen=createSunscreen(renderer);
+let protectedCar=true;
+const toggle=document.createElement("button");
+function showState(){
+  toggle.textContent=protectedCar?"☀ Sunscreen on":"☀ Sunscreen off";
+  toggle.style.background=protectedCar?"#ffce57":"#263733";
+  toggle.style.color=protectedCar?"#312408":"white";
+  toggle.setAttribute("aria-pressed",String(protectedCar));
+}
+toggle.onclick=()=>{protectedCar=!protectedCar;showState();};
+showState();
+document.querySelector("header")!.append(toggle);
+const panel=document.createElement("section");
+panel.style.cssText="position:absolute;bottom:14px;left:50%;transform:translateX(-50%);width:max-content;max-width:90%;background:#fffdebf5;border-radius:14px;padding:10px 14px 14px;text-align:center";
+document.body.append(panel);
+const message=document.createElement("div");
+message.style.cssText="font-size:13px;font-weight:600";
+panel.append(message);
+const flags={Brake:false,Reverse:false,Drift:false};
+let demo: ReturnType<typeof fizzEffect>|undefined;
+const now=()=>performance.now()/1000;
+function loadDemo(){
+  panel.hidden=!rig.effects;
+  demo=rig.effects?fizzEffect(rig.effects):undefined;
+  if(!demo)return;
+  controls.target.set(.1,1.04,.76);
+  camera.position.set(2.1,3.14,7.32).multiplyScalar(Math.max(1,.8/camera.aspect));
+  controls.update();
+}
+for(const name of ['Brake','Reverse','Drift','Collect fizz','Boost'] as const){
+  const button=document.createElement('button');
+  button.textContent=name;
+  button.onclick=()=>{
+    if(name==='Collect fizz')demo?.collect(now());
+    else if(name==='Boost')demo?.boost(now());
+    else {
+      flags[name]=!flags[name];
+      button.setAttribute('aria-pressed',String(flags[name]));
+      button.style.background=flags[name]?'#ad3924':'';
+    }
+  };
+  panel.append(button);
+}
+
 function updateCar() {
   scene.remove(rig.root);
   const id = car.value as CarId;
@@ -70,11 +116,21 @@ function updateCar() {
   rig = (builders[id] ?? createMx5)(paint.value);
   scene.add(rig.root);
   updateStats();
+  sunscreen.attach(rig);
+  loadDemo();
 }
-updatePaintOptions();
-updateStats();
+car.value="hilux_2020"; updatePaintOptions(); updateCar();
 car.addEventListener("change", () => { updatePaintOptions(); updateCar(); });
 paint.addEventListener("change", updateCar);
 addEventListener("resize", () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
-function animate() { requestAnimationFrame(animate); controls.update(); renderer.render(scene, camera); }
+function animate() {
+  requestAnimationFrame(animate);
+  const time=now();
+  rig.effects?.lights(flags.Brake,flags.Reverse,flags.Drift,time);
+  const label=demo?.update(time)||"HiLux demo · Collect fizz, then boost";
+  if(message.textContent!==label)message.textContent=label;
+  controls.update();
+  renderer.render(scene,camera);
+  if(protectedCar)sunscreen.draw(scene,camera,time);
+}
 animate();
