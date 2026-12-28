@@ -13,6 +13,7 @@ import {
   createProvingGroundVisuals,
   HazardVisualManager,
   ParticlePool,
+  SkidmarkPool,
   updateCarRigVisuals,
   type GameplayCarRig,
 } from "./view";
@@ -25,9 +26,10 @@ import {
 function bootSandbox(): void {
   const mountEl = document.getElementById("viewport")!;
 
-  // 1. Three.js Renderer tuned for MacBook Neo budget (DPR <= 1.5, no post-processing)
+  // 1. Three.js Renderer tuned for MacBook Neo budget (DPR <= 1.5, opaque canvas, no post-processing)
   const renderer = new THREE.WebGLRenderer({
     antialias: true,
+    alpha: false,
     powerPreference: "high-performance",
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, GAME_CONFIG.PERF_BUDGET.MAX_PIXEL_RATIO));
@@ -83,6 +85,9 @@ function bootSandbox(): void {
   const particles = new ParticlePool();
   scene.add(particles.mesh);
 
+  const skidmarks = new SkidmarkPool();
+  scene.add(skidmarks.mesh);
+
   // Build car rigs for player + 3 AI pacers
   const carRigs = new Map<string, GameplayCarRig>();
   function syncCarRigs(): void {
@@ -121,6 +126,7 @@ function bootSandbox(): void {
     },
     onResetRace: () => {
       sim.reset(sim.player.tuningId);
+      skidmarks.clear();
       syncCarRigs();
       chaseCam.reset(sim.player);
     },
@@ -228,18 +234,40 @@ function bootSandbox(): void {
     };
   }
 
-  // 6. Fixed 60 Hz Simulation + Render Loop
+  // 6. Fixed 60 Hz Simulation + Sub-Step Interpolated Native-Hz Render Loop
   const FIXED_DT = 1 / GAME_CONFIG.PHYSICS_HZ;
+  const SHADOW_TEXEL_SIZE = (shadowHalf * 2) / GAME_CONFIG.PERF_BUDGET.SHADOW_MAP_SIZE;
   let accumulator = 0;
   let lastTimeMs = performance.now();
   let totalTimeSec = 0;
 
+  // Rolling 60-frame timing ring for live FPS / p95 / max telemetry in Tuner
+  const frameDeltasMs = new Float32Array(60);
+  let frameDeltaCursor = 0;
+  let frameDeltaCount = 0;
+  let perfPublishAccum = 0;
+
   function frame(nowMs: number): void {
     requestAnimationFrame(frame);
 
-    const frameDt = Math.min(0.05, Math.max(0.001, (nowMs - lastTimeMs) / 1000));
+    const rawDtMs = Math.max(1, nowMs - lastTimeMs);
+    const frameDt = Math.min(0.05, rawDtMs / 1000);
     lastTimeMs = nowMs;
     totalTimeSec += frameDt;
+
+    frameDeltasMs[frameDeltaCursor] = rawDtMs;
+    frameDeltaCursor = (frameDeltaCursor + 1) % frameDeltasMs.length;
+    if (frameDeltaCount < frameDeltasMs.length) frameDeltaCount++;
+    perfPublishAccum += frameDt;
+    if (perfPublishAccum >= 0.25 && frameDeltaCount > 4) {
+      perfPublishAccum = 0;
+      const sample = Array.from(frameDeltasMs.subarray(0, frameDeltaCount)).sort((a, b) => a - b);
+      const sum = sample.reduce((acc, v) => acc + v, 0);
+      const avgMs = sum / sample.length;
+      const p95Ms = sample[Math.min(sample.length - 1, Math.floor(sample.length * 0.95))];
+      const maxMs = sample[sample.length - 1];
+      hud.updatePerfStats(1000 / Math.max(1, avgMs), p95Ms, maxMs);
+    }
 
     const pressed = readPressedKeys();
     const playerInput = buildPlayerInput(pressed);
@@ -248,31 +276,52 @@ function bootSandbox(): void {
     let steps = 0;
     while (accumulator >= FIXED_DT && steps < 4) {
       sim.step(FIXED_DT, playerInput);
+      // Emit particles & drift skidmarks at fixed 60 Hz so 120 Hz screens stay consistent!
+      for (const car of sim.cars) {
+        particles.emitForCar(car);
+        skidmarks.emitForCar(car);
+      }
       accumulator -= FIXED_DT;
       steps++;
     }
+    if (steps === 4 && accumulator > FIXED_DT) {
+      accumulator = 0; // Prevent spiral-of-death after tab backgrounding
+    }
 
-    // Drain & dispatch simulation events to RetroAudio + HUD banners
+    // Sub-step interpolation factor (0..1) eliminates 0-step/2-step judder on 60 Hz & 120 Hz screens!
+    const alpha = Math.max(0, Math.min(1, accumulator / FIXED_DT));
+
+    // Drain & dispatch simulation events to RetroAudio + HUD banners + Particle bursts
     const events = sim.drainEvents();
     if (events.length > 0) {
       audio.handleEvents(events, sim.player.id);
       hud.handleEvents(events, sim.player.id);
+      for (const ev of events) {
+        if (ev.type === "item_pickup") {
+          particles.emitEskySmashBurst(ev.x, ev.z);
+        } else if (ev.type === "thong_slap") {
+          const car = sim.cars.find((c) => c.id === ev.carId);
+          if (car) particles.emitThongSlapBurst(car, false);
+        } else if (ev.type === "thong_hit") {
+          const car = sim.cars.find((c) => c.id === ev.attackerId);
+          if (car) particles.emitThongSlapBurst(car, true);
+        }
+      }
     }
 
     // Update continuous retro engine / RC whine / drift screech / surface rumble
     audio.updateTelemetry(sim.player, pressed.w, frameDt);
 
-    // Sync 3D car rigs & emit particles
+    // Sync 3D car rigs using smooth sub-step interpolation
     for (const car of sim.cars) {
       const rig = carRigs.get(car.id);
       if (rig) {
-        updateCarRigVisuals(rig, car, frameDt, totalTimeSec);
+        updateCarRigVisuals(rig, car, frameDt, totalTimeSec, alpha);
       }
-      particles.emitForCar(car);
     }
     particles.update(frameDt);
 
-    // Animate floating '?' item crates
+    // Animate floating Esky item pickups
     for (const pad of sim.itemPads) {
       const crate = arena.itemCrateMeshes.get(pad.id);
       if (!crate) continue;
@@ -284,15 +333,20 @@ function bootSandbox(): void {
       }
     }
 
-    // Sync active hazards (Safety Cones, Homing Ducks, Swooping Magpies)
-    hazardVisuals.sync(sim.hazards, totalTimeSec);
+    // Sync active hazards with smooth sub-step interpolation
+    hazardVisuals.sync(sim.hazards, totalTimeSec, alpha);
 
-    // Keep tight directional shadow frustum centered on player car
-    keyLight.position.set(sim.player.x + 42, 68, sim.player.z + 36);
-    keyLight.target.position.set(sim.player.x, 0, sim.player.z);
+    // Texel-snap directional shadow frustum to interpolated player pos so shadows never crawl/shimmer!
+    const interpPlayerX = sim.player.prevX + (sim.player.x - sim.player.prevX) * alpha;
+    const interpPlayerZ = sim.player.prevZ + (sim.player.z - sim.player.prevZ) * alpha;
+    const snapX = Math.round(interpPlayerX / SHADOW_TEXEL_SIZE) * SHADOW_TEXEL_SIZE;
+    const snapZ = Math.round(interpPlayerZ / SHADOW_TEXEL_SIZE) * SHADOW_TEXEL_SIZE;
+    keyLight.position.set(snapX + 42, 68, snapZ + 36);
+    keyLight.target.position.set(snapX, 0, snapZ);
+    keyLight.target.updateMatrixWorld();
 
-    // Update chase camera & HUD
-    chaseCam.update(camera, sim.player, lookBackHeld, frameDt);
+    // Update rubber-band-free interpolated chase camera & dirty-checked HUD
+    chaseCam.update(camera, sim.player, lookBackHeld, frameDt, alpha);
     hud.update(pressed, frameDt, totalTimeSec);
 
     renderer.render(scene, camera);

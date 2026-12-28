@@ -1,6 +1,11 @@
 import { getPowerUpById } from "@dbr/shared";
 import { computeAiInput } from "./aiDriver";
-import { activatePowerUp, rollDemoPowerUp, stepHazards } from "./powerups";
+import {
+  activatePowerUp,
+  rollDemoPowerUp,
+  stepDelayedActivationsAndMelee,
+  stepHazards,
+} from "./powerups";
 import { createProvingGround, type ProvingGroundData } from "./provingGround";
 import {
   DEFAULT_PHYSICS_PARAMS,
@@ -33,6 +38,15 @@ export class RaceSimulation {
   aiEnabled = true;
   elapsedSec = 0;
 
+  /** Snappy 3-2-1-GO! race start countdown (0.85s per beat = 2.55s total). */
+  countdownSec = 0;
+  countdownStage: 3 | 2 | 1 | 0 = 0;
+  private rocketStartHoldSec = 0;
+
+  /** Player lap timer & best lap telemetry (seconds). */
+  currentLapTimeSec = 0;
+  bestLapTimeSec: number | null = null;
+
   private rouletteCycleIndex = 0;
 
   constructor(initialPlayerTuning: DemoTuningId = "speed") {
@@ -49,6 +63,12 @@ export class RaceSimulation {
     this.hazards = [];
     this.events = [];
     this.elapsedSec = 0;
+    this.countdownSec = 2.55;
+    this.countdownStage = 3;
+    this.rocketStartHoldSec = 0;
+    this.currentLapTimeSec = 0;
+    this.bestLapTimeSec = null;
+    this.events.push({ type: "countdown_tick", value: 3 });
 
     // Initialize item pads from TrackDefinition
     this.itemPads = this.world.track.itemPads.map((pad) => ({
@@ -132,6 +152,15 @@ export class RaceSimulation {
         vy: 0,
         vz: 0,
 
+        prevX: slot.position.x,
+        prevY: slot.position.y,
+        prevZ: slot.position.z,
+        prevYaw: slot.yaw,
+        prevSpinoutVisualYaw: 0,
+        prevWheelSpin: 0,
+        accelFwd: 0,
+        accelLat: 0,
+
         speed: 0,
         forwardSpeed: 0,
         lateralSpeed: 0,
@@ -171,6 +200,21 @@ export class RaceSimulation {
         rouletteTarget: null,
         rouletteDisplay: null,
         activeBuffs: [],
+
+        sunblockSprayAnimSec: 0,
+        sunblockPending: false,
+        sodaPourAnimSec: 0,
+        sodaTossAnimSec: 0,
+        fizzTurboPending: false,
+
+        thongActiveSec: 0,
+        thongArmedForSlam: false,
+        thongSwingPos: 0,
+        thongSlamFired: false,
+        thongForceRelease: false,
+        thongScoopedVictimId: null,
+        thongPinTimerSec: 0,
+        thongHitCooldowns: {},
 
         aiLaneOffset: entry.laneOffset,
         aiUseCooldownSec: 2.2,
@@ -218,9 +262,16 @@ export class RaceSimulation {
     p.y = resp.position.y;
     p.z = resp.position.z;
     p.yaw = resp.yaw;
+    p.prevX = p.x;
+    p.prevY = p.y;
+    p.prevZ = p.z;
+    p.prevYaw = p.yaw;
+    p.prevSpinoutVisualYaw = 0;
     p.vx = 0;
     p.vy = 0;
     p.vz = 0;
+    p.accelFwd = 0;
+    p.accelLat = 0;
     p.spinoutSec = 0;
     p.drifting = false;
     p.driftTier = 0;
@@ -249,6 +300,10 @@ export class RaceSimulation {
     p.y = 0.15;
     p.z = wp.z;
     p.yaw = Math.atan2(-(dx / len), -(dz / len));
+    p.prevX = p.x;
+    p.prevY = p.y;
+    p.prevZ = p.z;
+    p.prevYaw = p.yaw;
     p.vx = (dx / len) * 16;
     p.vz = (dz / len) * 16;
     p.lap = refCar.lap;
@@ -269,15 +324,65 @@ export class RaceSimulation {
   step(dt: number, playerInput: DriverInput): void {
     this.elapsedSec += dt;
 
+    // 0. Snapshot previous poses for butter-smooth sub-step render interpolation
+    for (const car of this.cars) {
+      car.prevX = car.x;
+      car.prevY = car.y;
+      car.prevZ = car.z;
+      car.prevYaw = car.yaw;
+      car.prevSpinoutVisualYaw = car.spinoutVisualYaw;
+      car.prevWheelSpin = car.wheelSpin;
+    }
+
+    // 0b. Handle 3-2-1-GO! starting grid countdown + Mario Kart Rocket Start timing!
+    if (this.countdownSec > 0) {
+      this.countdownSec = Math.max(0, this.countdownSec - dt);
+      if (playerInput.throttle > 0.2) {
+        this.rocketStartHoldSec += dt;
+      } else {
+        this.rocketStartHoldSec = 0;
+      }
+
+      const nextStage: 3 | 2 | 1 | 0 =
+        this.countdownSec > 1.7 ? 3 : this.countdownSec > 0.85 ? 2 : this.countdownSec > 0 ? 1 : 0;
+      if (nextStage !== this.countdownStage) {
+        this.countdownStage = nextStage;
+        this.events.push({ type: "countdown_tick", value: nextStage });
+        if (nextStage === 0 && this.rocketStartHoldSec >= 0.08 && this.rocketStartHoldSec <= 1.45) {
+          // Timed W hold on 2 -> 1 -> GO! Award a punchy Rocket Start boost!
+          const p = this.player;
+          p.boostSec = 0.85;
+          p.boostMult = 1.24;
+          p.boostSource = "mini_turbo";
+          const fx = -Math.sin(p.yaw);
+          const fz = -Math.cos(p.yaw);
+          p.vx = fx * 22;
+          p.vz = fz * 22;
+          this.events.push({ type: "rocket_start", carId: p.id });
+        }
+      }
+      // Keep cars cleanly on the starting grid until GO!
+      for (const car of this.cars) {
+        car.prevBrakeDrift = playerInput.brakeDrift;
+        car.prevUsePowerUp = playerInput.usePowerUp;
+      }
+      return;
+    }
+
+    this.currentLapTimeSec += dt;
+
     // 1. Step every car (player + AI)
+    const useHeldByCar = new Map<string, boolean>();
     for (const car of this.cars) {
       const input = car.isPlayer
         ? playerInput
         : computeAiInput(car, this.player, this.world, dt, this.aiEnabled);
+      useHeldByCar.set(car.id, input.usePowerUp);
 
       // Edge-triggered power-up activation BEFORE prevUsePowerUp updates inside stepVehicle
+      // (When Aussie Thong is active, Enter is dedicated exclusively to controlling the Thong)
       const useJustPressed = input.usePowerUp && !car.prevUsePowerUp;
-      if (useJustPressed) {
+      if (useJustPressed && car.thongActiveSec <= 0) {
         activatePowerUp(car, this.cars, this.hazards, this.params, this.world, this.events);
       }
 
@@ -312,15 +417,19 @@ export class RaceSimulation {
     // 3. Item pad pickups & respawns
     this.stepItemPads(dt);
 
-    // 4. Active power-up hazards & projectiles
+    // 4. Delayed wind-up power-up activations (Sunblock Shield / Fizz Turbo) & manual Aussie Thong melee
+    stepDelayedActivationsAndMelee(this.cars, useHeldByCar, dt, this.params, this.events);
+
+    // 5. Active power-up hazards & projectiles
     stepHazards(this.hazards, this.cars, dt, this.params, this.world, this.events);
 
-    // 5. Checkpoints, laps & real-time race standings (1st..4th)
+    // 6. Checkpoints, laps & real-time race standings (1st..4th)
     this.updateProgressAndStandings();
   }
 
   private stepItemPads(dt: number): void {
-    const pickupRadius = this.params.carRadius + 1.35;
+    // Generous pickup radius (+1.9m) so clipping the edge of an Esky at high speed reliably grabs it!
+    const pickupRadius = this.params.carRadius + 1.9;
     const pickupRadiusSq = pickupRadius * pickupRadius;
 
     for (const pad of this.itemPads) {
@@ -334,6 +443,8 @@ export class RaceSimulation {
       }
 
       for (const car of this.cars) {
+        // Don't pick up new Esky items while the 4.5s Aussie Thong is still active
+        if (car.thongActiveSec > 0) continue;
         const dx = car.x - pad.x;
         const dz = car.z - pad.z;
         if (dx * dx + dz * dz <= pickupRadiusSq) {
@@ -344,7 +455,7 @@ export class RaceSimulation {
             car.rouletteTarget = rolled;
             car.rouletteSec = car.isPlayer ? 0.95 : 0.45;
             car.rouletteDisplay = DEMO_POWERUP_IDS[0];
-            this.events.push({ type: "item_pickup", carId: car.id });
+            this.events.push({ type: "item_pickup", carId: car.id, x: pad.x, z: pad.z });
           }
           break;
         }
@@ -375,6 +486,12 @@ export class RaceSimulation {
               car.lap += 1;
               car.checkpoint = 0;
               car.maxCheckpointPassed = 0;
+              if (car.isPlayer) {
+                if (this.bestLapTimeSec === null || this.currentLapTimeSec < this.bestLapTimeSec) {
+                  this.bestLapTimeSec = this.currentLapTimeSec;
+                }
+                this.currentLapTimeSec = 0;
+              }
               this.events.push({ type: "lap_complete", carId: car.id, lap: car.lap });
             }
           } else if (cp.id <= car.maxCheckpointPassed + 2 && cp.id > car.maxCheckpointPassed) {

@@ -22,7 +22,15 @@ export interface GameplayCarRig {
   antennaPivot: THREE.Group;
   blobShadow: THREE.Mesh;
   shieldMesh: THREE.Mesh;
+  sunscreenCanGroup: THREE.Group;
+  sunscreenMistCone: THREE.Mesh;
+  sodaCanGroup: THREE.Group;
+  sodaCanTiltPivot: THREE.Group;
+  sodaCanTab: THREE.Mesh;
+  sodaPourStream: THREE.Group;
   flameGroup: THREE.Group;
+  fizzStreamGroup: THREE.Group;
+  thongPivot: THREE.Group;
   // Antenna damped spring state
   antennaVelX: number;
   antennaVelZ: number;
@@ -67,12 +75,12 @@ const sharedShadowMat = new THREE.MeshBasicMaterial({
 });
 
 const sharedShieldMat = new THREE.MeshStandardMaterial({
-  color: "#22D3EE",
-  emissive: "#0891B2",
-  emissiveIntensity: 0.45,
-  roughness: 0.25,
+  color: "#FFFDF5",
+  emissive: "#FDE68A",
+  emissiveIntensity: 0.32,
+  roughness: 0.22,
   transparent: true,
-  opacity: 0.34,
+  opacity: 0.36,
   flatShading: true,
   depthWrite: false,
 });
@@ -84,6 +92,175 @@ const sharedFlameOuterMat = new THREE.MeshBasicMaterial({
 const sharedFlameInnerMat = new THREE.MeshBasicMaterial({
   color: "#FEF08A",
 });
+
+const sharedFizzOuterMat = new THREE.MeshBasicMaterial({
+  color: "#FEF08A",
+  transparent: true,
+  opacity: 0.78,
+});
+
+const sharedFizzCoreMat = new THREE.MeshBasicMaterial({
+  color: "#FFFFFF",
+  transparent: true,
+  opacity: 0.9,
+});
+
+const sharedSprayMistMat = new THREE.MeshBasicMaterial({
+  color: "#FFFFFF",
+  transparent: true,
+  opacity: 0.45,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+});
+
+const sharedSodaYellowMat = new THREE.MeshStandardMaterial({
+  color: "#FACC15",
+  roughness: 0.32,
+  metalness: 0.18,
+  flatShading: true,
+});
+
+const sharedSodaStripeMat = new THREE.MeshStandardMaterial({
+  color: "#166534",
+  roughness: 0.4,
+  metalness: 0.1,
+  flatShading: true,
+});
+
+const sharedCanSilverMat = new THREE.MeshStandardMaterial({
+  color: "#E2E8F0",
+  roughness: 0.28,
+  metalness: 0.45,
+  flatShading: true,
+});
+
+const sharedSunscreenBodyMat = new THREE.MeshStandardMaterial({
+  color: "#FDE047",
+  roughness: 0.38,
+  flatShading: true,
+});
+
+const sharedSunscreenBandMat = new THREE.MeshStandardMaterial({
+  color: "#0284C7",
+  roughness: 0.42,
+  flatShading: true,
+});
+
+const sharedSunscreenCapMat = new THREE.MeshStandardMaterial({
+  color: "#F8FAFC",
+  roughness: 0.45,
+  flatShading: true,
+});
+
+const sharedThongBlueMat = new THREE.MeshStandardMaterial({
+  color: "#0EA5E9",
+  roughness: 0.55,
+  flatShading: true,
+});
+
+const sharedThongDarkBlueMat = new THREE.MeshStandardMaterial({
+  color: "#0369A1",
+  roughness: 0.65,
+  flatShading: true,
+});
+
+const sharedThongWhiteMat = new THREE.MeshStandardMaterial({
+  color: "#F8FAFC",
+  roughness: 0.5,
+  flatShading: true,
+});
+
+const sharedThongStrapMat = new THREE.MeshStandardMaterial({
+  color: "#FACC15",
+  roughness: 0.42,
+  flatShading: true,
+});
+
+/** Builds an oversized low-poly Classic Aussie Double-Plugger Thong extending toward -Z from its heel pivot. */
+function createAussieThongMesh(): THREE.Group {
+  const pivot = new THREE.Group();
+
+  // Contoured flip-flop sole (heel near z=-0.65, narrow arch, wide rounded toe pad out at z=-2.45)
+  const heelTop = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.14, 0.85), sharedThongBlueMat);
+  heelTop.position.set(0, 0.09, -0.78);
+  heelTop.castShadow = true;
+  pivot.add(heelTop);
+
+  const heelStripe = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.08, 0.87), sharedThongWhiteMat);
+  heelStripe.position.set(0, 0.0, -0.78);
+  pivot.add(heelStripe);
+
+  const heelBot = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.1, 0.84), sharedThongDarkBlueMat);
+  heelBot.position.set(0, -0.08, -0.78);
+  pivot.add(heelBot);
+
+  // Rounded heel back cap
+  const heelCap = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.44, 0.3, 8), sharedThongBlueMat);
+  heelCap.position.set(0, 0.01, -0.36);
+  heelCap.castShadow = true;
+  pivot.add(heelCap);
+
+  // Midfoot / arch section
+  const midTop = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.14, 0.85), sharedThongBlueMat);
+  midTop.position.set(0, 0.09, -1.52);
+  midTop.castShadow = true;
+  pivot.add(midTop);
+
+  const midStripe = new THREE.Mesh(new THREE.BoxGeometry(1.09, 0.08, 0.87), sharedThongWhiteMat);
+  midStripe.position.set(0, 0.0, -1.52);
+  pivot.add(midStripe);
+
+  const midBot = new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.1, 0.84), sharedThongDarkBlueMat);
+  midBot.position.set(0, -0.08, -1.52);
+  pivot.add(midBot);
+
+  // Wide rounded toe pad
+  const toePad = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.64, 0.15, 10), sharedThongBlueMat);
+  toePad.position.set(0, 0.09, -2.18);
+  toePad.scale.set(1.0, 1.0, 1.12);
+  toePad.castShadow = true;
+  pivot.add(toePad);
+
+  const toeStripe = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.67, 0.08, 10), sharedThongWhiteMat);
+  toeStripe.position.set(0, 0.0, -2.18);
+  toeStripe.scale.set(1.0, 1.0, 1.12);
+  pivot.add(toeStripe);
+
+  const toeBot = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.62, 0.1, 10), sharedThongDarkBlueMat);
+  toeBot.position.set(0, -0.08, -2.18);
+  toeBot.scale.set(1.0, 1.0, 1.12);
+  pivot.add(toeBot);
+
+  // Classic Aussie yellow/gold Double-Plugger Y-strap on top of sole
+  const toePost = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.36, 7), sharedThongStrapMat);
+  toePost.position.set(-0.08, 0.28, -2.14);
+  toePost.castShadow = true;
+  pivot.add(toePost);
+
+  const leftStrap = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.12, 1.08), sharedThongStrapMat);
+  leftStrap.position.set(-0.34, 0.34, -1.68);
+  leftStrap.rotation.set(-0.22, -0.44, 0.18);
+  leftStrap.castShadow = true;
+  pivot.add(leftStrap);
+
+  const rightStrap = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.12, 1.12), sharedThongStrapMat);
+  rightStrap.position.set(0.24, 0.34, -1.68);
+  rightStrap.rotation.set(-0.22, 0.52, -0.18);
+  rightStrap.castShadow = true;
+  pivot.add(rightStrap);
+
+  // Double-plugger side plugs anchoring strap into sole
+  for (const [px, pz] of [
+    [-0.5, -1.24],
+    [0.48, -1.24],
+  ] as Array<[number, number]>) {
+    const plug = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.22, 6), sharedThongStrapMat);
+    plug.position.set(px, 0.14, pz);
+    pivot.add(plug);
+  }
+
+  return pivot;
+}
 
 function createWheel(radius: number, width: number): THREE.Group {
   const pivot = new THREE.Group();
@@ -266,31 +443,157 @@ export function createPlaceholderCarRig(
   blobShadow.position.y = 0.04;
   root.add(blobShadow);
 
-  // Poly Shield translucent low-poly bubble (hidden unless active)
+  // Sunblock Shield translucent pearlescent SPF shell (hidden unless active)
   const shieldGeo = new THREE.IcosahedronGeometry(2.35, 1);
   const shieldMesh = new THREE.Mesh(shieldGeo, sharedShieldMat);
   shieldMesh.position.y = 0.95;
   shieldMesh.visible = false;
   root.add(shieldMesh);
 
-  // Exhaust boost flames (twin cones behind tail)
+  // Animated orbiting SPF 50+ Aerosol Sunscreen Can (plays on Sunblock Shield activation)
+  const sunscreenCanGroup = new THREE.Group();
+  const canBody = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.84, 8), sharedSunscreenBodyMat);
+  canBody.castShadow = true;
+  sunscreenCanGroup.add(canBody);
+
+  const canBand = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.26, 8), sharedSunscreenBandMat);
+  canBand.position.y = 0.04;
+  sunscreenCanGroup.add(canBand);
+
+  const canShoulder = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.24, 0.16, 8), sharedSunscreenCapMat);
+  canShoulder.position.y = 0.5;
+  sunscreenCanGroup.add(canShoulder);
+
+  const canNozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.14, 7), sharedSunscreenCapMat);
+  canNozzle.position.y = 0.64;
+  sunscreenCanGroup.add(canNozzle);
+
+  // Translucent spray mist cone shooting out from the nozzle toward the car (-Z in can local space)
+  const mistGeo = new THREE.ConeGeometry(0.55, 1.55, 7, 1, true);
+  mistGeo.rotateX(Math.PI / 2);
+  mistGeo.translate(0, 0.64, -0.85);
+  const sunscreenMistCone = new THREE.Mesh(mistGeo, sharedSprayMistMat);
+  sunscreenCanGroup.add(sunscreenMistCone);
+
+  sunscreenCanGroup.visible = false;
+  root.add(sunscreenCanGroup);
+
+  // Animated Solo-style Yellow Lemonade Soda Can — Attempt 3: Hero Waterfall Arc Pour (High Right -> Rear Deck!)
+  const sodaCanGroup = new THREE.Group();
+  sodaCanGroup.position.set(1.85, 2.75, 0.45);
+
+  const sodaCanTiltPivot = new THREE.Group();
+  const sodaBody = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.98, 10), sharedSodaYellowMat);
+  sodaBody.castShadow = true;
+  sodaCanTiltPivot.add(sodaBody);
+
+  const sodaBand = new THREE.Mesh(new THREE.CylinderGeometry(0.332, 0.332, 0.28, 10), sharedSodaStripeMat);
+  sodaBand.position.y = 0.05;
+  sodaCanTiltPivot.add(sodaBand);
+
+  const sodaTopRim = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.32, 0.08, 10), sharedCanSilverMat);
+  sodaTopRim.position.y = 0.52;
+  sodaCanTiltPivot.add(sodaTopRim);
+
+  const sodaBotRim = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.28, 0.08, 10), sharedCanSilverMat);
+  sodaBotRim.position.y = -0.52;
+  sodaCanTiltPivot.add(sodaBotRim);
+
+  const sodaCanTab = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.04, 0.24), sharedCanSilverMat);
+  sodaCanTab.position.set(0, 0.58, 0.02);
+  sodaCanTiltPivot.add(sodaCanTab);
+
+  sodaCanGroup.add(sodaCanTiltPivot);
+  sodaCanGroup.visible = false;
+  root.add(sodaCanGroup);
+
+  // Curved multi-segment Hero Waterfall Arc pouring from high-right can mouth down onto the rear deck!
+  const sodaPourStream = new THREE.Group();
+  const arcPts: Array<[number, number, number, number]> = [
+    [1.22, 2.42, 0.08, -1.15],
+    [0.86, 2.18, 0.12, -0.78],
+    [0.54, 1.78, 0.15, -0.45],
+    [0.34, 1.32, 0.19, -0.2],
+  ];
+  for (const [ax, ay, rad, rz] of arcPts) {
+    const seg = new THREE.Mesh(
+      new THREE.CylinderGeometry(rad * 0.82, rad * 1.12, 0.54, 8),
+      sharedFizzOuterMat
+    );
+    seg.position.set(ax, ay, 0.45);
+    seg.rotation.z = rz;
+    sodaPourStream.add(seg);
+
+    const inner = new THREE.Mesh(
+      new THREE.CylinderGeometry(rad * 0.4, rad * 0.55, 0.5, 6),
+      sharedFizzCoreMat
+    );
+    inner.position.set(ax, ay, 0.45);
+    inner.rotation.z = rz;
+    sodaPourStream.add(inner);
+  }
+  const splashOffsets: Array<[number, number, number, number, boolean]> = [
+    [0.22, 1.01, 0.45, 0.22, true],
+    [0.0, 1.12, 0.59, 0.13, false],
+    [0.4, 1.18, 0.33, 0.12, true],
+    [0.08, 1.24, 0.27, 0.1, false],
+    [0.46, 1.08, 0.63, 0.11, true],
+    [0.14, 1.31, 0.51, 0.09, true],
+  ];
+  for (const [sx, sy, sz, sr, white] of splashOffsets) {
+    const bubble = new THREE.Mesh(
+      new THREE.OctahedronGeometry(sr, 0),
+      white ? sharedFizzCoreMat : sharedFizzOuterMat
+    );
+    bubble.position.set(sx, sy, sz);
+    sodaPourStream.add(bubble);
+  }
+  sodaPourStream.visible = false;
+  root.add(sodaPourStream);
+
+  // Drift mini-turbo exhaust flames (twin compact cones behind tail)
   const flameGroup = new THREE.Group();
   flameGroup.position.set(0, 0.48, exhaustZ);
   for (const xOff of [-0.36, 0.36]) {
-    const outerGeo = new THREE.ConeGeometry(0.24, 1.15, 6);
+    const outerGeo = new THREE.ConeGeometry(0.2, 0.95, 6);
     outerGeo.rotateX(Math.PI / 2);
-    outerGeo.translate(xOff, 0, 0.55);
+    outerGeo.translate(xOff, 0, 0.45);
     const outer = new THREE.Mesh(outerGeo, sharedFlameOuterMat);
     flameGroup.add(outer);
 
-    const innerGeo = new THREE.ConeGeometry(0.13, 0.72, 6);
+    const innerGeo = new THREE.ConeGeometry(0.11, 0.58, 6);
     innerGeo.rotateX(Math.PI / 2);
-    innerGeo.translate(xOff, 0, 0.35);
+    innerGeo.translate(xOff, 0, 0.28);
     const inner = new THREE.Mesh(innerGeo, sharedFlameInnerMat);
     flameGroup.add(inner);
   }
   flameGroup.visible = false;
   bodyGroup.add(flameGroup);
+
+  // Fizz Turbo rear lemonade/water jet stream (twin frothy pale-yellow & white streams)
+  const fizzStreamGroup = new THREE.Group();
+  fizzStreamGroup.position.set(0, 0.5, exhaustZ);
+  for (const xOff of [-0.34, 0.34]) {
+    const jetOuterGeo = new THREE.ConeGeometry(0.32, 2.35, 7);
+    jetOuterGeo.rotateX(Math.PI / 2);
+    jetOuterGeo.translate(xOff, 0, 1.15);
+    const jetOuter = new THREE.Mesh(jetOuterGeo, sharedFizzOuterMat);
+    fizzStreamGroup.add(jetOuter);
+
+    const jetCoreGeo = new THREE.ConeGeometry(0.16, 1.7, 7);
+    jetCoreGeo.rotateX(Math.PI / 2);
+    jetCoreGeo.translate(xOff, 0, 0.85);
+    const jetCore = new THREE.Mesh(jetCoreGeo, sharedFizzCoreMat);
+    fizzStreamGroup.add(jetCore);
+  }
+  fizzStreamGroup.visible = false;
+  bodyGroup.add(fizzStreamGroup);
+
+  // Giant Classic Aussie Double-Plugger Thong mounted at front nose for baseball-bat slapping!
+  const thongPivot = createAussieThongMesh();
+  thongPivot.position.set(0, 0.88, frontZ - 0.32);
+  thongPivot.visible = false;
+  bodyGroup.add(thongPivot);
 
   return {
     archetype,
@@ -301,7 +604,15 @@ export function createPlaceholderCarRig(
     antennaPivot,
     blobShadow,
     shieldMesh,
+    sunscreenCanGroup,
+    sunscreenMistCone,
+    sodaCanGroup,
+    sodaCanTiltPivot,
+    sodaCanTab,
+    sodaPourStream,
     flameGroup,
+    fizzStreamGroup,
+    thongPivot,
     antennaVelX: 0,
     antennaVelZ: 0,
     antennaRotX: 0,
@@ -311,38 +622,50 @@ export function createPlaceholderCarRig(
   };
 }
 
-/** Sync 3D car rig transform, wheel spin/steer, body pitch/roll, springy antenna, shield & flames. */
-export function updateCarRigVisuals(rig: GameplayCarRig, car: SimCarState, dt: number, timeSec: number): void {
-  rig.root.position.set(car.x, car.y, car.z);
-  rig.root.rotation.y = car.yaw + car.spinoutVisualYaw;
+function lerpAngle(a: number, b: number, t: number): number {
+  let diff = b - a;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return a + diff * t;
+}
+
+/** Sync 3D car rig transform (sub-step interpolated!), wheel spin/steer, body pitch/roll, springy antenna & effects. */
+export function updateCarRigVisuals(
+  rig: GameplayCarRig,
+  car: SimCarState,
+  dt: number,
+  timeSec: number,
+  alpha = 1
+): void {
+  const rx = car.prevX + (car.x - car.prevX) * alpha;
+  const ry = car.prevY + (car.y - car.prevY) * alpha;
+  const rz = car.prevZ + (car.z - car.prevZ) * alpha;
+  const rYaw = lerpAngle(car.prevYaw, car.yaw, alpha);
+  const rSpinoutYaw =
+    car.prevSpinoutVisualYaw + (car.spinoutVisualYaw - car.prevSpinoutVisualYaw) * alpha;
+  const rWheelSpin = car.prevWheelSpin + (car.wheelSpin - car.prevWheelSpin) * alpha;
+
+  rig.root.position.set(rx, ry, rz);
+  rig.root.rotation.y = rYaw + rSpinoutYaw;
 
   // Keep blob shadow glued to ground even when hopping
-  rig.blobShadow.position.y = -car.y + 0.04;
-  const shadowScale = Math.max(0.55, 1.0 - car.y * 0.18);
+  rig.blobShadow.position.y = -ry + 0.04;
+  const shadowScale = Math.max(0.55, 1.0 - ry * 0.18);
   rig.blobShadow.scale.set(shadowScale, 1, shadowScale);
 
   // Wheel steering & rolling
   rig.wheels.fl.rotation.y = car.steerAngle;
   rig.wheels.fr.rotation.y = car.steerAngle;
   // Local forward = -Z, so forward wheel spin is negative rotation.x
-  const spin = -car.wheelSpin;
+  const spin = -rWheelSpin;
   rig.wheels.fl.children.forEach((c) => (c.rotation.x = spin));
   rig.wheels.fr.children.forEach((c) => (c.rotation.x = spin));
   rig.wheels.rl.rotation.x = spin;
   rig.wheels.rr.rotation.x = spin;
 
-  // Compute local acceleration for squat/dive & springy whip antenna wobble
-  const axWorld = (car.vx - rig.prevVx) / Math.max(0.008, dt);
-  const azWorld = (car.vz - rig.prevVz) / Math.max(0.008, dt);
-  rig.prevVx = car.vx;
-  rig.prevVz = car.vz;
-
-  const fx = -Math.sin(car.yaw);
-  const fz = -Math.cos(car.yaw);
-  const rx = Math.cos(car.yaw);
-  const rz = -Math.sin(car.yaw);
-  const localFwdAccel = axWorld * fx + azWorld * fz;
-  const localLatAccel = axWorld * rx + azWorld * rz;
+  // Use fixed-step physics accelerations so pitch/roll & whip antenna NEVER twitch on 0-step render frames!
+  const localFwdAccel = car.accelFwd;
+  const localLatAccel = car.accelLat;
 
   // Subtle arcade body roll & pitch (squat on accel, lean into corners/drifts)
   const targetPitch = Math.max(-0.08, Math.min(0.09, localFwdAccel * 0.0022));
@@ -350,12 +673,13 @@ export function updateCarRigVisuals(rig: GameplayCarRig, car: SimCarState, dt: n
     -0.14,
     Math.min(0.14, -car.lateralSpeed * 0.015 + car.steerAngle * 0.11)
   );
-  // Subtle drift yaw slip visual offset so the car visibly angles into the slide!
-  const targetDriftYaw = car.drifting ? -car.driftDir * 0.22 : 0;
+  // Subtle drift yaw slip visual offset matching gentler drift feel
+  const targetDriftYaw = car.drifting ? -car.driftDir * 0.16 : 0;
 
-  rig.bodyGroup.rotation.x += (targetPitch - rig.bodyGroup.rotation.x) * Math.min(1, dt * 11);
-  rig.bodyGroup.rotation.z += (targetRoll - rig.bodyGroup.rotation.z) * Math.min(1, dt * 11);
-  rig.bodyGroup.rotation.y += (targetDriftYaw - rig.bodyGroup.rotation.y) * Math.min(1, dt * 10);
+  const bodySmooth = 1 - Math.exp(-12.0 * dt);
+  rig.bodyGroup.rotation.x += (targetPitch - rig.bodyGroup.rotation.x) * bodySmooth;
+  rig.bodyGroup.rotation.z += (targetRoll - rig.bodyGroup.rotation.z) * bodySmooth;
+  rig.bodyGroup.rotation.y += (targetDriftYaw - rig.bodyGroup.rotation.y) * bodySmooth;
 
   // Damped harmonic oscillator for the flexible RC whip antenna!
   const stiffness = 135;
@@ -369,22 +693,108 @@ export function updateCarRigVisuals(rig: GameplayCarRig, car: SimCarState, dt: n
   rig.antennaPivot.rotation.x = rig.antennaRotX;
   rig.antennaPivot.rotation.z = rig.antennaRotZ;
 
-  // Poly Shield bubble
+  // Sunblock Shield: 0.85s orbiting Sunscreen Can spray wind-up -> shield pops on once active!
   const hasShield = car.activeBuffs.some((b) => b.id === "poly_shield");
+  const sprayActive = car.sunblockSprayAnimSec > 0;
+  rig.sunscreenCanGroup.visible = sprayActive;
+
+  if (sprayActive) {
+    const progress = 1 - Math.min(1, car.sunblockSprayAnimSec / 0.85);
+    const orbitAngle = progress * Math.PI * 2.6;
+    const radius = 2.15;
+    const cx = Math.cos(orbitAngle) * radius;
+    const cz = Math.sin(orbitAngle) * radius;
+    const cy = 1.45 + Math.sin(progress * Math.PI * 4) * 0.2;
+    rig.sunscreenCanGroup.position.set(cx, cy, cz);
+    // Aim local -Z (spray nozzle & mist cone) directly inward toward the car center
+    rig.sunscreenCanGroup.rotation.set(-0.24, Math.atan2(cx, cz), 0);
+    const popScale =
+      progress < 0.14 ? progress / 0.14 : progress > 0.86 ? (1 - progress) / 0.14 : 1.0;
+    rig.sunscreenCanGroup.scale.setScalar(Math.max(0.05, popScale * 1.18));
+    const mistPulse = 0.85 + Math.sin(timeSec * 48) * 0.22;
+    rig.sunscreenMistCone.scale.set(mistPulse, mistPulse, 0.95 + Math.cos(timeSec * 36) * 0.15);
+  }
+
+  // Protection shell only appears once the spray wind-up completes and shield is active
   rig.shieldMesh.visible = hasShield;
   if (hasShield) {
-    rig.shieldMesh.rotation.y = timeSec * 1.4;
-    rig.shieldMesh.rotation.x = Math.sin(timeSec * 2.1) * 0.25;
-    const pulse = 1.0 + Math.sin(timeSec * 8) * 0.03;
+    rig.shieldMesh.rotation.y = timeSec * 1.15;
+    rig.shieldMesh.rotation.x = Math.sin(timeSec * 1.9) * 0.2;
+    const pulse = 1.0 + Math.sin(timeSec * 7) * 0.028;
     rig.shieldMesh.scale.setScalar(pulse);
   }
 
-  // Boost exhaust flames
+  // Solo-style Yellow Lemonade Soda Can — Attempt 3: snappy 0.55s Hero Waterfall Arc Pour -> immediate boost!
+  const pouring = car.sodaPourAnimSec > 0;
+  const tossing = !pouring && car.sodaTossAnimSec > 0;
+  rig.sodaCanGroup.visible = pouring || tossing;
+  if (pouring) {
+    const elapsed = 0.55 - car.sodaPourAnimSec;
+    if (elapsed < 0.15) {
+      // Phase 1 (0..0.15s): Oversized can pops up high-right & pull-tab cracks open!
+      const t = elapsed / 0.15;
+      const shake = Math.sin(elapsed * 110) * 0.06 * t;
+      rig.sodaCanGroup.position.set(1.85 + shake, 2.2 + t * 0.55, 0.45);
+      rig.sodaCanGroup.scale.setScalar(0.38 + t * 0.98);
+      rig.sodaCanTiltPivot.rotation.set(0.12, 0.12, t * 0.35);
+      rig.sodaCanTab.rotation.x = t > 0.45 ? 0.98 : 0;
+      rig.sodaPourStream.visible = false;
+    } else {
+      // Phase 2 (0.15..0.55s): Tilts sideways (2.25 rad) pouring curved waterfall arc onto rear deck!
+      const t = (elapsed - 0.15) / 0.4;
+      const tiltEase = Math.min(1, t * 5.2);
+      const bobY = Math.sin(elapsed * 26) * 0.05;
+      rig.sodaCanGroup.position.set(1.85 + Math.sin(elapsed * 22) * 0.04, 2.75 + bobY, 0.45);
+      rig.sodaCanGroup.scale.setScalar(1.36);
+      rig.sodaCanTiltPivot.rotation.set(0.15, 0.15, 0.35 + tiltEase * 1.9);
+      rig.sodaCanTab.rotation.x = 0.98;
+      rig.sodaPourStream.visible = tiltEase > 0.35;
+      rig.sodaPourStream.position.y = bobY * 0.5;
+      const streamPulse = 0.92 + Math.sin(timeSec * 52) * 0.12;
+      rig.sodaPourStream.scale.set(streamPulse, 1.0, streamPulse);
+    }
+  } else if (tossing) {
+    // Phase 3: Empty can flips away off to the right as Fizz Turbo blasts off
+    const t = 1 - Math.min(1, car.sodaTossAnimSec / 0.24);
+    rig.sodaCanGroup.position.set(1.85 + t * 1.15, 2.75 + t * 0.95, 0.45 + t * 0.7);
+    rig.sodaCanGroup.scale.setScalar(Math.max(0.05, 1.36 * (1 - t)));
+    rig.sodaCanTiltPivot.rotation.set(0.15, 0.15, 2.25 - t * 3.2);
+    rig.sodaPourStream.visible = false;
+  } else {
+    rig.sodaPourStream.visible = false;
+  }
+
+  // Giant Aussie Double-Plugger Thong — manual control (raised overhead at 0 -> slammed flat at 1!)
+  const thongActive = car.thongActiveSec > 0;
+  rig.thongPivot.visible = thongActive;
+  if (thongActive) {
+    const elapsed = 4.5 - car.thongActiveSec;
+    const growIn = Math.min(1, elapsed / 0.22);
+    const shrinkOut = Math.min(1, car.thongActiveSec / 0.22);
+    const giantScale = Math.max(0.1, Math.min(growIn, shrinkOut) * 1.48);
+    rig.thongPivot.scale.setScalar(giantScale);
+
+    // Map car.thongSwingPos (0 = cocked high overhead +1.38 rad, 1 = slammed flat -0.28 rad)
+    const swing = car.thongSwingPos;
+    const eased = swing * swing * (3 - 2 * swing);
+    const idleBob = swing < 0.1 ? Math.sin(timeSec * 8) * 0.06 : 0;
+    const pinQuiver = car.thongScoopedVictimId ? Math.sin(timeSec * 52) * 0.05 : 0;
+    const pitch = 1.38 - eased * 1.66 + idleBob + pinQuiver;
+    rig.thongPivot.rotation.set(pitch, 0, Math.sin(timeSec * 6) * 0.05);
+  }
+
+  // Boost visuals: fizzy lemonade stream for Fizz Turbo vs. compact flames for drift mini-turbo
   const boosting = car.boostSec > 0;
-  rig.flameGroup.visible = boosting;
-  if (boosting) {
-    const flicker = 0.85 + Math.sin(timeSec * 42) * 0.28;
-    const scaleZ = car.boostSource === "lipo_turbo" ? 1.45 * flicker : 1.0 * flicker;
-    rig.flameGroup.scale.set(1.0, 1.0, scaleZ);
+  const isFizzTurbo = boosting && car.boostSource === "lipo_turbo";
+  rig.fizzStreamGroup.visible = isFizzTurbo;
+  rig.flameGroup.visible = boosting && !isFizzTurbo;
+
+  if (isFizzTurbo) {
+    const flicker = 0.88 + Math.sin(timeSec * 48) * 0.22;
+    const wobble = 0.92 + Math.cos(timeSec * 36) * 0.14;
+    rig.fizzStreamGroup.scale.set(wobble, wobble, 1.18 * flicker);
+  } else if (boosting) {
+    const flicker = 0.82 + Math.sin(timeSec * 42) * 0.22;
+    rig.flameGroup.scale.set(0.9, 0.9, 0.85 * flicker);
   }
 }

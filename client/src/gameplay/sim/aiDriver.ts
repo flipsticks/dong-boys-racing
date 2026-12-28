@@ -64,9 +64,26 @@ export function computeAiInput(
   // Occasionally drift wide sweeping turns
   const sharpTurn = Math.abs(angleToTarget) > 0.42 && car.forwardSpeed > 15;
 
-  // Use held power-up after a short natural delay
+  // Use held power-up after a short natural delay, or manually slam/release Aussie Thong!
   let usePowerUp = false;
-  if (car.heldPowerUp && car.rouletteSec <= 0) {
+  if (car.thongActiveSec > 0) {
+    if (!car.thongArmedForSlam) {
+      // Release once right after activation so manual slams arm cleanly
+      usePowerUp = false;
+    } else if (car.thongScoopedVictimId) {
+      // Release quickly after pinning to fling victim behind!
+      usePowerUp = car.thongPinTimerSec < 0.18;
+    } else {
+      // Slam down when close behind the player or periodically during the 4.5s window
+      const dxP = player.x - car.x;
+      const dzP = player.z - car.z;
+      const distP = Math.hypot(dxP, dzP);
+      const aheadDot = distP > 0.1 ? (dxP * fx + dzP * fz) / distP : 0;
+      const closeToPlayer = distP < 7.0 && aheadDot > 0.55;
+      const periodicSlam = (car.thongActiveSec % 0.9) < 0.25;
+      usePowerUp = closeToPlayer || periodicSlam;
+    }
+  } else if (car.heldPowerUp && car.rouletteSec <= 0) {
     car.aiUseCooldownSec -= dt;
     if (car.aiUseCooldownSec <= 0) {
       usePowerUp = true;

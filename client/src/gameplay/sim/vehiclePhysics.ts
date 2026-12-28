@@ -46,6 +46,8 @@ export function stepVehicle(
 ): void {
   const preset = getTuningPreset(car.tuningId);
   const mult = preset.multipliers;
+  const startVx = car.vx;
+  const startVz = car.vz;
 
   // 1. Sample current ground surface & road grip
   const surface = world.getSurfaceAt(car.x, car.z);
@@ -80,8 +82,8 @@ export function stepVehicle(
     car.driftChargeSec = 0;
     car.driftTier = 0;
     car.driftChargeNormalized = 0;
-    // Heavy damping during spinout
-    const damp = Math.exp(-3.4 * dt);
+    // Heavy ground damping during spinout, light air drag while launched airborne (e.g. Aussie Thong fling!)
+    const damp = car.y > 0.25 ? Math.exp(-0.55 * dt) : Math.exp(-3.4 * dt);
     car.vx *= damp;
     car.vz *= damp;
     car.effectiveGrip = 0.12;
@@ -140,8 +142,8 @@ export function stepVehicle(
             car.boostMult = bMult;
             car.boostSource = "mini_turbo";
           }
-          // Immediate punchy velocity kick
-          vForward = Math.max(vForward + (tier === 2 ? 7.5 : 4.5), maxForwardSpeed * 0.92);
+          // Modest velocity kick so drift mini-turbo feels snappy without overpowering items
+          vForward = Math.max(vForward + (tier === 2 ? 3.2 : 1.8), maxForwardSpeed * 0.86);
           events.push({ type: "mini_turbo", carId: car.id, tier });
         }
         car.drifting = false;
@@ -208,8 +210,8 @@ export function stepVehicle(
 
     let yawRate = 0;
     if (car.drifting) {
-      // Locked drift arc: steering into drift sharpens turn, countersteering widens it smoothly
-      const driftBias = car.driftDir * 0.62 + steerInput * 0.68;
+      // Controlled drift arc: gentler forced inward bias so slides feel smooth and easy to modulate
+      const driftBias = car.driftDir * 0.44 + steerInput * 0.62;
       yawRate =
         -driftBias *
         params.baseSteerRate *
@@ -238,10 +240,10 @@ export function stepVehicle(
       ? baseGrip * params.driftGripFactor
       : baseGrip * (isBoosting ? 1.15 : 1.0);
 
-    // Kick the tail out slightly on drift while keeping it super controllable
+    // Kick the tail out gently on drift while keeping it super controllable
     if (car.drifting) {
-      const targetSlide = -car.driftDir * clamp(vForward * 0.24, 2.0, 7.2);
-      vLateral = approach(vLateral, targetSlide, dt * 9.5);
+      const targetSlide = -car.driftDir * clamp(vForward * 0.16, 1.4, 4.8);
+      vLateral = approach(vLateral, targetSlide, dt * 8.0);
     }
     vLateral *= Math.exp(-lateralStiffness * dt);
 
@@ -274,9 +276,14 @@ export function stepVehicle(
   // 11. Static collider resolution (bouncy arcade walls so you never get stuck)
   resolveStaticCollisions(car, world.track.colliders, params.carRadius, events);
 
-  // 12. Update telemetry
+  // 12. Update telemetry & fixed-step accelerations (jitter-free body pitch/roll & antenna!)
   const finalFwd = getForwardVector(car.yaw);
   const finalRight = getRightVector(car.yaw);
+  const axWorld = (car.vx - startVx) / Math.max(0.001, dt);
+  const azWorld = (car.vz - startVz) / Math.max(0.001, dt);
+  car.accelFwd = axWorld * finalFwd.fx + azWorld * finalFwd.fz;
+  car.accelLat = axWorld * finalRight.rx + azWorld * finalRight.rz;
+
   car.forwardSpeed = car.vx * finalFwd.fx + car.vz * finalFwd.fz;
   car.lateralSpeed = car.vx * finalRight.rx + car.vz * finalRight.rz;
   car.speed = Math.hypot(car.vx, car.vz);
@@ -363,6 +370,8 @@ export function resolveCarToCarCollisions(
     for (let j = i + 1; j < cars.length; j++) {
       const a = cars[i];
       const b = cars[j];
+      // Allow airborne cars (e.g. launched over your roof by the Aussie Thong!) to fly cleanly overhead
+      if (Math.abs(a.y - b.y) > 1.25) continue;
       const dx = b.x - a.x;
       const dz = b.z - a.z;
       const distSq = dx * dx + dz * dz;

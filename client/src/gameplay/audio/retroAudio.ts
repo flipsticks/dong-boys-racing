@@ -267,6 +267,12 @@ export class RetroAudioManager {
 
     for (const ev of events) {
       switch (ev.type) {
+        case "countdown_tick":
+          this.playCountdownTick(ev.value);
+          break;
+        case "rocket_start":
+          if (ev.carId === playerId) this.playRocketStart();
+          break;
         case "hop":
           if (ev.carId === playerId) this.playHop();
           break;
@@ -284,6 +290,18 @@ export class RetroAudioManager {
           break;
         case "powerup_use":
           this.playPowerUpUse(ev.powerUpId, ev.carId === playerId ? 1.0 : 0.42);
+          break;
+        case "shield_ready":
+          this.playShieldReady(ev.carId === playerId ? 1.0 : 0.42);
+          break;
+        case "fizz_boost_start":
+          this.playFizzBoostStart(ev.carId === playerId ? 1.0 : 0.42);
+          break;
+        case "thong_slap":
+          this.playThongSlap(ev.carId === playerId ? 1.0 : 0.35);
+          break;
+        case "thong_hit":
+          this.playThongHit(ev.attackerId === playerId || ev.targetId === playerId ? 1.0 : 0.5);
           break;
         case "shield_block":
           this.playShieldBlock(ev.carId === playerId ? 1.0 : 0.5);
@@ -367,6 +385,22 @@ export class RetroAudioManager {
     src.stop(t0 + durationSec + 0.02);
   }
 
+  private playCountdownTick(value: 3 | 2 | 1 | 0): void {
+    if (value > 0) {
+      this.playTone(440, 0.14, "square", 0.14, 0);
+    } else {
+      this.playTone(880, 0.3, "square", 0.18, 0);
+      this.playTone(1174.6, 0.28, "triangle", 0.12, 0.02);
+    }
+  }
+
+  private playRocketStart(): void {
+    this.playTone(523.25, 0.08, "square", 0.15, 0);
+    this.playTone(783.99, 0.09, "square", 0.15, 0.06);
+    this.playTone(1046.5, 0.22, "sawtooth", 0.16, 0.12, 1320);
+    this.playNoiseBurst(0.28, 2200, 0.16, 0.04);
+  }
+
   private playHop(): void {
     this.playTone(210, 0.11, "square", 0.12, 0, 520);
   }
@@ -403,33 +437,64 @@ export class RetroAudioManager {
   private playPowerUpUse(id: DemoPowerUpId, scale: number): void {
     switch (id) {
       case "safety_cone":
-        this.playTone(340, 0.11, "triangle", 0.16 * scale, 0, 120);
-        this.playTone(180, 0.09, "square", 0.1 * scale, 0.07, 95);
+        // Bunnings snag plop + sizzle
+        this.playTone(310, 0.1, "triangle", 0.15 * scale, 0, 125);
+        this.playNoiseBurst(0.14, 1600, 0.1 * scale, 0.03);
         break;
       case "poly_shield":
-        this.playTone(330, 0.14, "triangle", 0.14 * scale, 0, 660);
-        this.playTone(495, 0.18, "square", 0.11 * scale, 0.07, 990);
+        // Wind-up aerosol sunscreen "pssshhht!" spray (protection chimes once finished!)
+        this.playNoiseBurst(0.42, 3400, 0.17 * scale, 0);
+        this.playNoiseBurst(0.38, 2800, 0.14 * scale, 0.32);
         break;
       case "lipo_turbo":
-        this.playTone(280, 0.32, "sawtooth", 0.16 * scale, 0, 1180);
-        this.playTone(523.25, 0.1, "square", 0.13 * scale, 0);
-        this.playTone(659.25, 0.1, "square", 0.13 * scale, 0.06);
-        this.playTone(1046.5, 0.22, "square", 0.14 * scale, 0.12);
-        this.playNoiseBurst(0.38, 2100, 0.18 * scale);
+        // Snappy 0.55s soda can crack-open ("ksssh-POP!") + fast fizzy lemonade pour right into boost
+        this.playTone(1450, 0.04, "square", 0.16 * scale, 0, 620);
+        this.playNoiseBurst(0.14, 3600, 0.2 * scale, 0.03);
+        this.playNoiseBurst(0.36, 2300, 0.15 * scale, 0.14);
+        break;
+      case "aussie_thong":
+        // Giant double-plugger pop-out boing!
+        this.playTone(220, 0.12, "triangle", 0.15 * scale, 0, 520);
+        this.playTone(330, 0.14, "square", 0.11 * scale, 0.06, 680);
         break;
       case "homing_duck":
-        // Playful retro quack-quack + missile launch!
-        this.playTone(520, 0.07, "sawtooth", 0.15 * scale, 0, 310);
-        this.playTone(580, 0.08, "sawtooth", 0.15 * scale, 0.09, 340);
-        this.playTone(420, 0.24, "square", 0.1 * scale, 0.16, 1100);
+        // Crisp spinning Gum Stick throw whoosh!
+        this.playNoiseBurst(0.18, 1250, 0.16 * scale, 0);
+        this.playTone(460, 0.12, "triangle", 0.13 * scale, 0, 210);
+        this.playTone(340, 0.14, "sine", 0.1 * scale, 0.08, 170);
         break;
       case "swooping_magpie":
-        // Iconic warble + ominous diving whistle
+        // Single iconic Swooping Magpie warble + ominous swoop whistle
         this.playTone(920, 0.08, "square", 0.15 * scale, 0, 1240);
         this.playTone(1180, 0.09, "square", 0.15 * scale, 0.08, 760);
-        this.playTone(1040, 0.16, "sawtooth", 0.16 * scale, 0.17, 1460);
+        this.playTone(1040, 0.16, "sawtooth", 0.15 * scale, 0.17, 1460);
         break;
     }
+  }
+
+  private playShieldReady(scale: number): void {
+    this.playTone(523.25, 0.1, "triangle", 0.14 * scale, 0, 784);
+    this.playTone(784, 0.18, "square", 0.12 * scale, 0.06, 1046.5);
+  }
+
+  private playFizzBoostStart(scale: number): void {
+    this.playTone(320, 0.32, "sawtooth", 0.16 * scale, 0, 1220);
+    this.playTone(587.3, 0.08, "square", 0.13 * scale, 0);
+    this.playTone(880, 0.18, "square", 0.14 * scale, 0.07);
+    this.playNoiseBurst(0.38, 2400, 0.17 * scale, 0);
+  }
+
+  private playThongSlap(scale: number): void {
+    // Rubbery downward THWACK!
+    this.playNoiseBurst(0.11, 1350, 0.22 * scale, 0);
+    this.playTone(195, 0.09, "triangle", 0.18 * scale, 0, 68);
+  }
+
+  private playThongHit(scale: number): void {
+    // Extra-juicy slapstick BOING-WHACK on impact!
+    this.playNoiseBurst(0.18, 1650, 0.26 * scale, 0);
+    this.playTone(260, 0.14, "sawtooth", 0.2 * scale, 0, 82);
+    this.playTone(420, 0.18, "square", 0.15 * scale, 0.05, 880);
   }
 
   private playShieldBlock(scale: number): void {

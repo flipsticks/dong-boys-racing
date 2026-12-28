@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bunnings Snag — 5 Low-Poly Mockup Iterations</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background: #141a22;
+        color: #f8fafc;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        overflow: hidden;
+      }
+      #header {
+        height: 54px;
+        padding: 0 20px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        background: #1a2330;
+        border-bottom: 2px solid rgba(255, 255, 255, 0.12);
+      }
+      #header h1 {
+        margin: 0;
+        font-size: 18px;
+        font-weight: 800;
+        letter-spacing: 0.02em;
+      }
+      #header span {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        color: #94a3b8;
+      }
+      #grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(2, 1fr);
+        gap: 12px;
+        padding: 12px;
+        width: 100vw;
+        height: calc(100vh - 54px);
+      }
+      .card {
+        position: relative;
+        background: #1f2937;
+        border: 2px solid rgba(255, 255, 255, 0.16);
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      .card canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      .badge {
+        position: absolute;
+        top: 8px;
+        left: 8px;
+        right: 8px;
+        background: rgba(15, 23, 42, 0.84);
+        border: 1.5px solid #f59e0b;
+        border-radius: 8px;
+        padding: 5px 9px;
+        pointer-events: none;
+      }
+      .badge-num {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11px;
+        font-weight: 900;
+        color: #facc15;
+        text-transform: uppercase;
+        display: inline;
+        margin-right: 6px;
+      }
+      .badge-title {
+        font-size: 13px;
+        font-weight: 800;
+        color: #ffffff;
+        display: inline;
+      }
+      .badge-desc {
+        font-size: 10.5px;
+        color: #cbd5e1;
+        margin-top: 2px;
+      }
+      .legend-card {
+        background: linear-gradient(145deg, #1b2635, #121822);
+        border: 2px dashed rgba(250, 204, 21, 0.45);
+        border-radius: 12px;
+        padding: 18px 20px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 10px;
+      }
+      .legend-card h2 {
+        margin: 0;
+        font-size: 17px;
+        color: #facc15;
+      }
+      .legend-card p {
+        margin: 0;
+        font-size: 13px;
+        line-height: 1.45;
+        color: #cbd5e1;
+      }
+      .legend-card ul {
+        margin: 0;
+        padding-left: 18px;
+        font-size: 12.5px;
+        line-height: 1.55;
+        color: #e2e8f0;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="header">
+      <h1>🌭 Bunnings Snag — 5 Low-Poly 3D Mockup Iterations</h1>
+      <span>Exact in-game Three.js flat-shaded daylight lighting on paved asphalt</span>
+    </div>
+    <div id="grid">
+      <div class="card" id="slot-1">
+        <div class="badge">
+          <div class="badge-num">Option 1</div>
+          <div class="badge-title">Classic Aussie BBQ Snag + Onion Rings</div>
+          <div class="badge-desc">Warm terracotta BBQ snag, bold red sauce &amp; yellow mustard, crisp white bread, bright spilled onion rings.</div>
+        </div>
+      </div>
+      <div class="card" id="slot-2">
+        <div class="badge">
+          <div class="badge-num">Option 2</div>
+          <div class="badge-title">Bunnings Napkin Wrap + Onion Fan</div>
+          <div class="badge-desc">Green-and-red striped paper serviette cradling the folded bread &amp; snag, translucent onion rings fanned out ahead.</div>
+        </div>
+      </div>
+      <div class="card" id="slot-3">
+        <div class="badge">
+          <div class="badge-num">Option 3</div>
+          <div class="badge-title">Big Slippery Onion Ring Trap</div>
+          <div class="badge-desc">Oversized glossy pale-gold onion rings front-and-centre as the slip hazard, with the snag-in-bread perched on top.</div>
+        </div>
+      </div>
+      <div class="card" id="slot-4">
+        <div class="badge">
+          <div class="badge-num">Option 4</div>
+          <div class="badge-title">Bunnings Green BBQ Tray Snag</div>
+          <div class="badge-desc">Iconic dark-green hardware tray holding the classic snag in bread, with golden onions tumbling over the edge.</div>
+        </div>
+      </div>
+      <div class="card" id="slot-5">
+        <div class="badge">
+          <div class="badge-num">Option 5</div>
+          <div class="badge-title">Arcade Comic Snag + Green Pennant</div>
+          <div class="badge-desc">Chunky taco-propped bread boat, rosy grilled snag, big ketchup/mustard zigzag, mini Bunnings-green flag &amp; bright rings.</div>
+        </div>
+      </div>
+      <div class="legend-card">
+        <h2>Pick Your Favourite (1–5)</h2>
+        <p>All 5 use actual flat-shaded Three.js meshes matching the game's art style and MacBook Neo polygon budget.</p>
+        <ul>
+          <li><strong>Appetizing snag tone:</strong> Warm grilled paprika/terracotta instead of dark muddy brown.</li>
+          <li><strong>Clear slip cue:</strong> Actual low-poly ivory/gold onion rings spilling onto the asphalt.</li>
+          <li><strong>Mix &amp; match welcome:</strong> e.g. "Option 2's napkin + Option 3's bigger onion rings".</li>
+        </ul>
+      </div>
+    </div>
+    <script type="module" src="/src/gameplay/snagMockupsMain.ts"></script>
+  </body>
+</html>

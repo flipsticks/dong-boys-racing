@@ -64,6 +64,7 @@ export const DEMO_POWERUP_IDS = [
   "safety_cone",
   "poly_shield",
   "lipo_turbo",
+  "aussie_thong",
   "homing_duck",
   "swooping_magpie",
 ] as const;
@@ -170,16 +171,16 @@ export const DEFAULT_PHYSICS_PARAMS: PhysicsParams = {
   coastDeceleration: 9.5,
   baseSteerRate: 2.35,
   lateralGrip: 9.2,
-  driftGripFactor: 0.36,
-  driftSteerBonus: 1.24,
-  hopImpulse: 6.4,
+  driftGripFactor: 0.52,
+  driftSteerBonus: 1.1,
+  hopImpulse: 3.9,
   gravity: 26,
-  driftTier1Sec: 0.7,
-  driftTier2Sec: 1.55,
-  miniTurbo1Sec: 0.8,
-  miniTurbo1Mult: 1.22,
-  miniTurbo2Sec: 1.45,
-  miniTurbo2Mult: 1.36,
+  driftTier1Sec: 0.85,
+  driftTier2Sec: 1.85,
+  miniTurbo1Sec: 0.5,
+  miniTurbo1Mult: 1.11,
+  miniTurbo2Sec: 0.9,
+  miniTurbo2Mult: 1.19,
   lipoBoostMult: 1.42,
   carRadius: 1.45,
   hudKmhScale: 3.6,
@@ -215,6 +216,18 @@ export interface SimCarState {
   vx: number;
   vy: number;
   vz: number;
+
+  /** Previous fixed-tick pose for butter-smooth render interpolation at 60/120 Hz. */
+  prevX: number;
+  prevY: number;
+  prevZ: number;
+  prevYaw: number;
+  prevSpinoutVisualYaw: number;
+  prevWheelSpin: number;
+
+  /** Fixed-step local accelerations (m/s²) so body pitch/roll & whip antenna never jitter. */
+  accelFwd: number;
+  accelLat: number;
 
   /** Scalar ground speed (m/s). */
   speed: number;
@@ -274,6 +287,29 @@ export interface SimCarState {
   rouletteDisplay: DemoPowerUpId | null;
   activeBuffs: ActiveBuffState[];
 
+  /** Wind-up animation timers & pending delayed activation flags for Sunblock Shield & Fizz Turbo. */
+  sunblockSprayAnimSec: number;
+  sunblockPending: boolean;
+  sodaPourAnimSec: number;
+  sodaTossAnimSec: number;
+  fizzTurboPending: boolean;
+
+  /** Active manual Aussie Thong melee slapper state (4.5s timer). */
+  thongActiveSec: number;
+  /** Must release initial activation Enter press before first manual slam triggers. */
+  thongArmedForSlam: boolean;
+  /** Visual & sim swing position: 0 = raised cocked overhead, 1 = slammed flat down. */
+  thongSwingPos: number;
+  /** True once the current press has struck ground (prevents repeating slap SFX while held). */
+  thongSlamFired: boolean;
+  /** True if currently forcing an upswing release after hitting the 0.7s pin hold cap. */
+  thongForceRelease: boolean;
+  /** Victim currently pinned/scooped under the slammed thong awaiting upswing release. */
+  thongScoopedVictimId: string | null;
+  /** Seconds the current victim has been held pinned under the thong (max 0.7s). */
+  thongPinTimerSec: number;
+  thongHitCooldowns: Record<string, number>;
+
   /** AI lane bias so dummy racers spread cleanly across the road. */
   aiLaneOffset: number;
   aiUseCooldownSec: number;
@@ -282,6 +318,8 @@ export interface SimCarState {
 export interface SimHazard {
   id: string;
   powerUpId: DemoPowerUpId;
+  /** Optional visual/behavior sub-variant (e.g. Bunnings Snag bread vs rolling sausage). */
+  variant?: "snag_bread" | "rolling_sausage";
   ownerId: string;
   targetId: string | null;
   x: number;
@@ -291,11 +329,28 @@ export interface SimHazard {
   vy: number;
   vz: number;
   yaw: number;
+  /** Previous fixed-tick pose for smooth 60/120 Hz hazard interpolation. */
+  prevX?: number;
+  prevY?: number;
+  prevZ?: number;
+  prevYaw?: number;
+  prevRollAngle?: number;
+  /** Accumulated roll angle (rad) for tumbling hazards like the rolling sausage. */
+  rollAngle?: number;
+  /** Elapsed age (s) since spawn — drives animations like the bread flopping flat. */
+  ageSec?: number;
+  /** Relative distance traveled (m) ahead of thrower for bounded projectiles like Gum Stick. */
+  distanceTraveled?: number;
+  /** Maximum relative range (m) before disappearing (e.g. 10m for Gum Stick). */
+  maxRangeMeters?: number;
+  /** Forward speed (m/s) of thrower at launch so 10m range is measured ahead of moving car. */
+  throwBaseSpeed?: number;
   radius: number;
   ttlSec: number;
   armDelaySec: number;
-  /** Used by Swooping Magpie for tracking flight phase. */
+  /** Used by Magpie Swarm for tracking flight phase & overhead circling time. */
   phase: "travel" | "lock" | "swoop";
+  lockTimerSec: number;
   warnedTarget: boolean;
   waypointIndex: number;
 }
@@ -311,12 +366,18 @@ export interface SimItemPad {
 }
 
 export type SimEvent =
+  | { type: "countdown_tick"; value: 3 | 2 | 1 | 0 }
+  | { type: "rocket_start"; carId: string }
   | { type: "hop"; carId: string }
   | { type: "drift_tier"; carId: string; tier: 1 | 2 }
   | { type: "mini_turbo"; carId: string; tier: 1 | 2 }
-  | { type: "item_pickup"; carId: string }
+  | { type: "item_pickup"; carId: string; x: number; z: number }
   | { type: "roulette_lock"; carId: string; powerUpId: DemoPowerUpId }
   | { type: "powerup_use"; carId: string; powerUpId: DemoPowerUpId }
+  | { type: "shield_ready"; carId: string }
+  | { type: "fizz_boost_start"; carId: string }
+  | { type: "thong_slap"; carId: string }
+  | { type: "thong_hit"; attackerId: string; targetId: string }
   | { type: "shield_block"; carId: string; attackerPowerUp: DemoPowerUpId }
   | { type: "spinout"; carId: string; source: DemoPowerUpId }
   | { type: "magpie_warning"; targetId: string; attackerId: string }

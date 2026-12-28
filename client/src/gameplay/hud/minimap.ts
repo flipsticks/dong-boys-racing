@@ -29,6 +29,7 @@ export class MinimapRenderer {
   private scale = 1;
   private offsetX = 0;
   private offsetY = 0;
+  private staticLayer: HTMLCanvasElement;
 
   constructor(canvas: HTMLCanvasElement, world: ProvingGroundData) {
     this.ctx = canvas.getContext("2d")!;
@@ -44,20 +45,16 @@ export class MinimapRenderer {
     this.scale = Math.min(usableW / worldW, usableH / worldH);
     this.offsetX = this.width * 0.5 - ((bounds.minX + bounds.maxX) * 0.5) * this.scale;
     this.offsetY = this.height * 0.5 - ((bounds.minZ + bounds.maxZ) * 0.5) * this.scale;
+
+    // Pre-render the static arena, grip pads, 72-segment track loop & start line ONCE
+    this.staticLayer = document.createElement("canvas");
+    this.staticLayer.width = this.width;
+    this.staticLayer.height = this.height;
+    this.bakeStaticTrack();
   }
 
-  private toCanvas(x: number, z: number): { cx: number; cy: number } {
-    return {
-      cx: x * this.scale + this.offsetX,
-      cy: z * this.scale + this.offsetY,
-    };
-  }
-
-  render(cars: SimCarState[], hazards: SimHazard[], timeSec: number): void {
-    const ctx = this.ctx;
-    ctx.clearRect(0, 0, this.width, this.height);
-
-    // Subtle meadow arena outline
+  private bakeStaticTrack(): void {
+    const ctx = this.staticLayer.getContext("2d")!;
     const b = this.world.track.bounds;
     const tl = this.toCanvas(b.minX, b.minZ);
     const br = this.toCanvas(b.maxX, b.maxZ);
@@ -69,7 +66,6 @@ export class MinimapRenderer {
     ctx.fill();
     ctx.stroke();
 
-    // Infield grip test pads
     for (const p of this.world.patches) {
       const ptl = this.toCanvas(p.x - p.width * 0.5, p.z - p.depth * 0.5);
       ctx.fillStyle = MINIMAP_SURFACE_COLOR[p.surface];
@@ -78,12 +74,10 @@ export class MinimapRenderer {
       ctx.globalAlpha = 1;
     }
 
-    // Track loop segments colored by surface
     const wps = this.world.track.waypoints;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
 
-    // Dark casing outline first
     ctx.strokeStyle = "rgba(26, 32, 44, 0.72)";
     ctx.lineWidth = 13;
     ctx.beginPath();
@@ -95,7 +89,6 @@ export class MinimapRenderer {
     }
     ctx.stroke();
 
-    // Per-surface inner track segments
     ctx.lineWidth = 9;
     for (let i = 0; i < wps.length; i++) {
       const a = wps[i];
@@ -109,7 +102,6 @@ export class MinimapRenderer {
       ctx.stroke();
     }
 
-    // Start / Finish line tick at checkpoint 0
     const startCp = this.world.track.checkpoints[0];
     if (startCp) {
       const sc = this.toCanvas(startCp.center.x, startCp.center.z);
@@ -122,34 +114,57 @@ export class MinimapRenderer {
       ctx.lineTo(sc.cx + rx * 7, sc.cy + rz * 7);
       ctx.stroke();
     }
+  }
 
-    // Active world hazards (cones, homing ducks, swooping magpie!)
+  private toCanvas(x: number, z: number): { cx: number; cy: number } {
+    return {
+      cx: x * this.scale + this.offsetX,
+      cy: z * this.scale + this.offsetY,
+    };
+  }
+
+  render(cars: SimCarState[], hazards: SimHazard[], timeSec: number): void {
+    const ctx = this.ctx;
+    ctx.clearRect(0, 0, this.width, this.height);
+    // Blit pre-baked static track layer in 1 fast draw call!
+    ctx.drawImage(this.staticLayer, 0, 0);
+
+    // Active world hazards (Bunnings Snags, Homing Magpies, Magpie Swarms!)
     for (const h of hazards) {
       const hp = this.toCanvas(h.x, h.z);
       if (h.powerUpId === "safety_cone") {
-        ctx.fillStyle = "#FF5A26";
-        ctx.beginPath();
-        ctx.arc(hp.cx, hp.cy, 3.2, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (h.powerUpId === "homing_duck") {
-        ctx.fillStyle = "#FACC15";
-        ctx.strokeStyle = "#1E293B";
+        // Bunnings snag & spilled onions marker
+        ctx.fillStyle = "#EA580C";
+        ctx.strokeStyle = "#F6EFE2";
         ctx.lineWidth = 1.2;
         ctx.beginPath();
-        ctx.arc(hp.cx, hp.cy, 4.0, 0, Math.PI * 2);
+        ctx.arc(hp.cx, hp.cy, 3.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (h.powerUpId === "homing_duck") {
+        // Thrown spinning Gum Stick marker
+        ctx.fillStyle = "#A16207";
+        ctx.strokeStyle = "#FDE68A";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(hp.cx, hp.cy, 3.6, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       } else if (h.powerUpId === "swooping_magpie") {
-        const pulse = 5.5 + Math.sin(timeSec * 16) * 2.2;
+        // Pulsing red warning ring with single orbiting Swooping Magpie dot
+        const pulse = 5.8 + Math.sin(timeSec * 16) * 2.0;
         ctx.strokeStyle = "#EF4444";
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(hp.cx, hp.cy, pulse, 0, Math.PI * 2);
         ctx.stroke();
         ctx.fillStyle = "#F8FAFC";
+        ctx.strokeStyle = "#0F172A";
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.arc(hp.cx, hp.cy, 3.4, 0, Math.PI * 2);
+        ctx.arc(hp.cx, hp.cy, 3.6, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
       }
     }
 

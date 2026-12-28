@@ -8,6 +8,13 @@
  *  - defense (4)
  *  - chaos   (4)
  * Total: 24 power-ups.
+ *
+ * TODO(cleanup): Once teammate branches merge, align the internal PowerUpId
+ * and modelAssetKey identifiers with the updated Aussie display names:
+ *  - safety_cone     -> bunnings_snag   (Bunnings Snag)
+ *  - poly_shield     -> sunblock_shield (Sunblock Shield)
+ *  - lipo_turbo      -> fizz_turbo      (Fizz Turbo)
+ *  - homing_duck     -> gum_stick       (Gum Stick)
  */
 
 export type PowerUpCategory = "speed" | "offense" | "trap" | "defense" | "chaos";
@@ -29,13 +36,14 @@ export type PowerUpId =
   | "nitro_canister"
   | "coil_spring"
   | "aero_wing"
-  // Offense (6)
+  // Offense (7)
   | "pinecone_cannon"
   | "homing_duck"
   | "pinecone_trio"
   | "park_boomerang"
   | "bottle_rocket"
   | "swooping_magpie"
+  | "aussie_thong"
   // Trap (5)
   | "mud_puddle"
   | "safety_cone"
@@ -84,14 +92,14 @@ export const POWERUP_CATALOG: readonly PowerUpDefinition[] = [
   // ---- SPEED (5) ----
   {
     id: "lipo_turbo",
-    name: "LiPo Turbo",
+    name: "Fizz Turbo",
     category: "speed",
-    shortDescription: "Punchy single burst of RC battery boost.",
-    durationSec: 1.6,
+    shortDescription: "Cracks open a Solo-style lemonade can over your car for a fizzy jet boost.",
+    durationSec: 1.75,
     charges: 1,
     targeting: "self",
     modelAssetKey: "pu_lipo_turbo",
-    accentHex: "#F59E0B",
+    accentHex: "#FACC15",
     placementWeight: { front: 2, mid: 4, back: 3 },
   },
   {
@@ -158,14 +166,14 @@ export const POWERUP_CATALOG: readonly PowerUpDefinition[] = [
   },
   {
     id: "homing_duck",
-    name: "Homing Duck",
+    name: "Gum Stick",
     category: "offense",
-    shortDescription: "Rubber duck missile that locks onto the car ahead.",
+    shortDescription: "Throws a wispy park gum twig ahead with light magnetism — vanishes 30m out.",
     durationSec: 0,
     charges: 1,
-    targeting: "homing_ahead",
+    targeting: "forward",
     modelAssetKey: "pu_homing_duck",
-    accentHex: "#FACC15",
+    accentHex: "#A16207",
     placementWeight: { front: 1, mid: 4, back: 4 },
   },
   {
@@ -208,13 +216,25 @@ export const POWERUP_CATALOG: readonly PowerUpDefinition[] = [
     id: "swooping_magpie",
     name: "Swooping Magpie",
     category: "offense",
-    shortDescription: "Iconic Aussie magpie that hunts down 1st place and spins them out.",
+    shortDescription: "Iconic Aussie magpie that circles overhead above 1st place before dive-bombing them.",
     durationSec: 0,
     charges: 1,
     targeting: "leader",
     modelAssetKey: "pu_swooping_magpie",
-    accentHex: "#1E293B",
+    accentHex: "#EF4444",
     placementWeight: { front: 0, mid: 1, back: 5 },
+  },
+  {
+    id: "aussie_thong",
+    name: "Aussie Thong",
+    category: "offense",
+    shortDescription: "Giant double-plugger pops out in front and slaps down rivals you drive behind.",
+    durationSec: 4.5,
+    charges: 1,
+    targeting: "forward",
+    modelAssetKey: "pu_aussie_thong",
+    accentHex: "#0EA5E9",
+    placementWeight: { front: 0, mid: 3, back: 4 },
   },
 
   // ---- TRAP (5) ----
@@ -232,14 +252,14 @@ export const POWERUP_CATALOG: readonly PowerUpDefinition[] = [
   },
   {
     id: "safety_cone",
-    name: "Safety Cone",
+    name: "Bunnings Snag",
     category: "trap",
-    shortDescription: "Plants a chunky park traffic cone that flips careless drivers.",
+    shortDescription: "Drops a sausage in bread with caramelised onions spilling out to slip up rivals.",
     durationSec: 20,
     charges: 1,
     targeting: "drop",
     modelAssetKey: "pu_safety_cone",
-    accentHex: "#FF5A26",
+    accentHex: "#EA580C",
     placementWeight: { front: 4, mid: 3, back: 1 },
   },
   {
@@ -282,14 +302,14 @@ export const POWERUP_CATALOG: readonly PowerUpDefinition[] = [
   // ---- DEFENSE (4) ----
   {
     id: "poly_shield",
-    name: "Poly Shield",
+    name: "Sunblock Shield",
     category: "defense",
-    shortDescription: "Low-poly icosphere bubble that blocks the next incoming hit.",
+    shortDescription: "Sprays an SPF 50+ sunblock shield around your car that blocks the next hit.",
     durationSec: 8,
     charges: 1,
     targeting: "self",
     modelAssetKey: "pu_poly_shield",
-    accentHex: "#22D3EE",
+    accentHex: "#7DD3FC",
     placementWeight: { front: 4, mid: 3, back: 2 },
   },
   {

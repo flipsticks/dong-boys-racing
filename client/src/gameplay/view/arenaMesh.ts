@@ -45,29 +45,121 @@ function createCheckerTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createQuestionMarkTexture(): THREE.CanvasTexture {
+function createEskyQuestionBadgeTexture(): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = 128;
   canvas.height = 128;
   const ctx = canvas.getContext("2d")!;
-  ctx.fillStyle = "#F59E0B";
+  // Classic Aussie blue background with crisp white border & subtle '?' badge
+  ctx.fillStyle = "#1D63B8";
   ctx.fillRect(0, 0, 128, 128);
-  ctx.strokeStyle = "#FFF7ED";
-  ctx.lineWidth = 12;
-  ctx.strokeRect(8, 8, 112, 112);
 
-  ctx.fillStyle = "#2E3238";
-  ctx.font = "900 84px monospace";
+  // Rounded white plaque in the center
+  ctx.fillStyle = "#F7F7F2";
+  ctx.beginPath();
+  ctx.roundRect(20, 20, 88, 88, 18);
+  ctx.fill();
+
+  ctx.strokeStyle = "#93C5FD";
+  ctx.lineWidth = 6;
+  ctx.stroke();
+
+  ctx.fillStyle = "#1D63B8";
+  ctx.font = "900 72px monospace";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText("?", 68, 72);
-
-  ctx.fillStyle = "#FFFBEB";
   ctx.fillText("?", 64, 68);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+function createEskyCoolerMesh(badgeTex: THREE.CanvasTexture): THREE.Group {
+  const esky = new THREE.Group();
+
+  const blueBodyMat = new THREE.MeshStandardMaterial({
+    color: "#1D63B8",
+    roughness: 0.45,
+    metalness: 0.05,
+    flatShading: true,
+  });
+  const blueDarkMat = new THREE.MeshStandardMaterial({
+    color: "#154A8A",
+    roughness: 0.55,
+    flatShading: true,
+  });
+  const whiteLidMat = new THREE.MeshStandardMaterial({
+    color: "#F7F7F2",
+    roughness: 0.42,
+    metalness: 0.04,
+    flatShading: true,
+  });
+  const latchMat = new THREE.MeshStandardMaterial({
+    color: "#CBD5E1",
+    roughness: 0.35,
+    metalness: 0.18,
+    flatShading: true,
+  });
+  const badgeMat = new THREE.MeshStandardMaterial({
+    map: badgeTex,
+    roughness: 0.4,
+    flatShading: true,
+  });
+
+  // Lower cooler tub (slightly tapered feel via recessed base rim)
+  const baseFoot = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.14, 1.06), blueDarkMat);
+  baseFoot.position.y = -0.5;
+  baseFoot.castShadow = true;
+  esky.add(baseFoot);
+
+  const tub = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.94, 1.18), blueBodyMat);
+  tub.position.y = 0.02;
+  tub.castShadow = true;
+  esky.add(tub);
+
+  // Overhanging classic white hinged Esky lid + molded top deck
+  const lid = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.24, 1.28), whiteLidMat);
+  lid.position.y = 0.58;
+  lid.castShadow = true;
+  esky.add(lid);
+
+  const lidTop = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.09, 0.98), whiteLidMat);
+  lidTop.position.y = 0.72;
+  lidTop.castShadow = true;
+  esky.add(lidTop);
+
+  // Subtle front & back '?' badges on the blue Esky body
+  const badgeGeo = new THREE.PlaneGeometry(0.66, 0.66);
+  const frontBadge = new THREE.Mesh(badgeGeo, badgeMat);
+  frontBadge.position.set(0, 0.02, 0.6);
+  esky.add(frontBadge);
+
+  const backBadge = new THREE.Mesh(badgeGeo, badgeMat);
+  backBadge.rotation.y = Math.PI;
+  backBadge.position.set(0, 0.02, -0.6);
+  esky.add(backBadge);
+
+  // Front lid clasp/latch
+  const latch = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.12), latchMat);
+  latch.position.set(0, 0.48, 0.64);
+  esky.add(latch);
+
+  // Classic white side carry handles (left & right)
+  for (const side of [-1, 1]) {
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.62), whiteLidMat);
+    grip.position.set(side * 1.04, 0.28, 0);
+    grip.castShadow = true;
+    esky.add(grip);
+
+    for (const zEnd of [-0.24, 0.24]) {
+      const mount = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.18, 0.12), whiteLidMat);
+      mount.position.set(side * 0.97, 0.34, zEnd);
+      esky.add(mount);
+    }
+  }
+
+  return esky;
 }
 
 function createPadLabelTexture(label: string, bgHex: string): THREE.CanvasTexture {
@@ -95,6 +187,34 @@ function createPadLabelTexture(label: string, bgHex: string): THREE.CanvasTextur
   return tex;
 }
 
+function createChevronSignTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 96;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#FACC15";
+  ctx.fillRect(0, 0, 128, 96);
+  ctx.strokeStyle = "#1E293B";
+  ctx.lineWidth = 8;
+  ctx.strokeRect(4, 4, 120, 88);
+
+  // Bold black chevron arrow pointing right (can flip scale.x for left turns!)
+  ctx.fillStyle = "#1E293B";
+  ctx.beginPath();
+  ctx.moveTo(34, 16);
+  ctx.lineTo(74, 16);
+  ctx.lineTo(104, 48);
+  ctx.lineTo(74, 80);
+  ctx.lineTo(34, 80);
+  ctx.lineTo(64, 48);
+  ctx.closePath();
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function buildTrackRibbon(world: ProvingGroundData): THREE.Group {
   const ribbonGroup = new THREE.Group();
   const wps = world.track.waypoints;
@@ -103,7 +223,26 @@ function buildTrackRibbon(world: ProvingGroundData): THREE.Group {
   // Group quad segments by SurfaceType so each surface has clean flat-shaded material
   const buckets = new Map<SurfaceType, number[]>();
   const kerbPositions: number[] = [];
+  const apexRedKerbPositions: number[] = [];
+  const apexWhiteKerbPositions: number[] = [];
   const dashPositions: number[] = [];
+
+  const chevronTex = createChevronSignTexture();
+  const chevronMat = new THREE.MeshStandardMaterial({
+    map: chevronTex,
+    roughness: 0.55,
+    flatShading: true,
+  });
+  const signPostMat = new THREE.MeshStandardMaterial({
+    color: "#5B4332",
+    roughness: 0.9,
+    flatShading: true,
+  });
+  const signBackMat = new THREE.MeshStandardMaterial({
+    color: "#334155",
+    roughness: 0.85,
+    flatShading: true,
+  });
 
   for (let i = 0; i < n; i++) {
     const a = wps[i];
@@ -115,14 +254,23 @@ function buildTrackRibbon(world: ProvingGroundData): THREE.Group {
     const tax = b.x - prev.x;
     const taz = b.z - prev.z;
     const tal = Math.hypot(tax, taz) || 1;
-    const rax = -taz / tal;
-    const raz = tax / tal;
+    const fax = tax / tal;
+    const faz = taz / tal;
+    const rax = -faz;
+    const raz = fax;
 
     const tbx = next.x - a.x;
     const tbz = next.z - a.z;
     const tbl = Math.hypot(tbx, tbz) || 1;
-    const rbx = -tbz / tbl;
-    const rbz = tbx / tbl;
+    const fbx = tbx / tbl;
+    const fbz = tbz / tbl;
+    const rbx = -fbz;
+    const rbz = fbx;
+
+    // Signed curvature cross product (>0 = curving right, <0 = curving left in XZ)
+    const cross = fax * fbz - faz * fbx;
+    const isSharpBend = Math.abs(cross) > 0.085;
+    const outerSide = cross > 0 ? -1 : 1; // Outer edge of turn
 
     const hwA = a.halfWidth;
     const hwB = b.halfWidth;
@@ -154,9 +302,9 @@ function buildTrackRibbon(world: ProvingGroundData): THREE.Group {
       bLx, yRoad, bLz
     );
 
-    // Pale slate road kerbs along both edges
-    const kerbW = 0.85;
-    const yKerb = 0.055;
+    // Road kerbs along both edges — alternating red/white racing apex kerbs on sharp corners!
+    const kerbW = isSharpBend ? 1.15 : 0.85;
+    const yKerb = 0.056;
     for (const side of [-1, 1]) {
       const iAx = a.x + rax * hwA * side;
       const iAz = a.z + raz * hwA * side;
@@ -168,17 +316,51 @@ function buildTrackRibbon(world: ProvingGroundData): THREE.Group {
       const oBx = b.x + rbx * (hwB + kerbW) * side;
       const oBz = b.z + rbz * (hwB + kerbW) * side;
 
+      const targetArr = isSharpBend
+        ? i % 2 === 0
+          ? apexRedKerbPositions
+          : apexWhiteKerbPositions
+        : kerbPositions;
+
       if (side === 1) {
-        kerbPositions.push(
+        targetArr.push(
           iAx, yKerb, iAz, oAx, yKerb, oAz, oBx, yKerb, oBz,
           iAx, yKerb, iAz, oBx, yKerb, oBz, iBx, yKerb, iBz
         );
       } else {
-        kerbPositions.push(
+        targetArr.push(
           oAx, yKerb, oAz, iAx, yKerb, iAz, iBx, yKerb, iBz,
           oAx, yKerb, oAz, iBx, yKerb, iBz, oBx, yKerb, oBz
         );
       }
+    }
+
+    // Yellow-and-black corner chevron signs outside sharp turns facing oncoming traffic!
+    if (isSharpBend && i % 2 === 0) {
+      const signDist = hwA + 2.35;
+      const sx = a.x + rax * signDist * outerSide;
+      const sz = a.z + raz * signDist * outerSide;
+      const signGroup = new THREE.Group();
+      signGroup.position.set(sx, 0, sz);
+      // Face back toward oncoming cars (-fax, -faz)
+      signGroup.rotation.y = Math.atan2(-fax, -faz);
+
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.3, 0.22), signPostMat);
+      post.position.y = 1.15;
+      post.castShadow = true;
+      signGroup.add(post);
+
+      const board = new THREE.Mesh(
+        new THREE.BoxGeometry(2.1, 1.45, 0.14),
+        [signBackMat, signBackMat, signBackMat, signBackMat, chevronMat, signBackMat]
+      );
+      board.position.y = 2.05;
+      // Flip arrow horizontally when turning left vs right so chevron points INTO the turn!
+      if (cross < 0) board.scale.x = -1;
+      board.castShadow = true;
+      signGroup.add(board);
+
+      ribbonGroup.add(signGroup);
     }
 
     // Alternating dashed center line on paved road
@@ -227,6 +409,30 @@ function buildTrackRibbon(world: ProvingGroundData): THREE.Group {
     const kerbMesh = new THREE.Mesh(kerbGeo, kerbMat);
     kerbMesh.receiveShadow = true;
     ribbonGroup.add(kerbMesh);
+  }
+
+  if (apexRedKerbPositions.length > 0) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(apexRedKerbPositions, 3));
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(
+      geo,
+      new THREE.MeshStandardMaterial({ color: "#DC2626", roughness: 0.78, flatShading: true })
+    );
+    mesh.receiveShadow = true;
+    ribbonGroup.add(mesh);
+  }
+
+  if (apexWhiteKerbPositions.length > 0) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(apexWhiteKerbPositions, 3));
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(
+      geo,
+      new THREE.MeshStandardMaterial({ color: "#F7F7F2", roughness: 0.78, flatShading: true })
+    );
+    mesh.receiveShadow = true;
+    ribbonGroup.add(mesh);
   }
 
   if (dashPositions.length > 0) {
@@ -388,37 +594,27 @@ export function createProvingGroundVisuals(world: ProvingGroundData): ArenaVisua
   }
   group.add(trunks, crowns);
 
-  // 7. Floating '?' arcade item crates
-  const qTex = createQuestionMarkTexture();
-  const crateMat = new THREE.MeshStandardMaterial({
-    map: qTex,
-    roughness: 0.42,
-    metalness: 0.06,
-    flatShading: true,
-  });
-  const crateGeo = new THREE.BoxGeometry(1.55, 1.55, 1.55);
-  const padBaseGeo = new THREE.CylinderGeometry(1.15, 1.25, 0.12, 8);
+  // 7. Floating classic Aussie blue Esky cooler item pickups
+  const eskyBadgeTex = createEskyQuestionBadgeTexture();
+  const padBaseGeo = new THREE.CylinderGeometry(1.18, 1.3, 0.12, 8);
   const padBaseMat = new THREE.MeshStandardMaterial({
-    color: "#E2CC4B",
-    roughness: 0.7,
+    color: "#7DD3FC",
+    roughness: 0.55,
     flatShading: true,
   });
 
   const itemCrateMeshes = new Map<string, THREE.Group>();
   for (const pad of world.track.itemPads) {
-    // Ground ring stays visible even during cooldown
+    // Chilled icy-blue ground ring stays visible even during cooldown
     const base = new THREE.Mesh(padBaseGeo, padBaseMat);
     base.position.set(pad.position.x, 0.08, pad.position.z);
     group.add(base);
 
-    const crateHolder = new THREE.Group();
-    crateHolder.position.set(pad.position.x, 1.35, pad.position.z);
-    const box = new THREE.Mesh(crateGeo, crateMat);
-    box.castShadow = true;
-    crateHolder.add(box);
+    const eskyHolder = createEskyCoolerMesh(eskyBadgeTex);
+    eskyHolder.position.set(pad.position.x, 1.35, pad.position.z);
 
-    group.add(crateHolder);
-    itemCrateMeshes.set(pad.id, crateHolder);
+    group.add(eskyHolder);
+    itemCrateMeshes.set(pad.id, eskyHolder);
   }
 
   return { group, itemCrateMeshes };
