@@ -1,0 +1,143 @@
+# Subagent Brief 01 — 3D Models & Asset Kit (`agent-models`)
+
+> **Branch:** `feat/models`
+> **Owned paths:** `client/src/models/`, `client/models-viewer.html` (do **not** edit `client/src/map/`, `client/src/gameplay/`, `client/src/net/`, or `server/`)
+> **Required reading first:**
+> - [`../../STYLE_GUIDE.md`](../../STYLE_GUIDE.md)
+> - [`../reference/style-reference.png`](../reference/style-reference.png)
+> - [`../../packages/shared/src/config.ts`](../../packages/shared/src/config.ts)
+> - [`../../packages/shared/src/cars.ts`](../../packages/shared/src/cars.ts)
+> - [`../../packages/shared/src/powerups.ts`](../../packages/shared/src/powerups.ts)
+
+---
+
+## Mission
+
+Build the complete **low-poly flat-shaded 3D asset kit** for **Dong Boys Racing**, matching the soft sunlit matte aesthetic in [`style-reference.png`](../reference/style-reference.png) and staying well inside the **MacBook Neo** triangle & draw-call budgets.
+
+Build assets as clean, modular **TypeScript Three.js procedural builders** (zero external downloads, instant editing, tiny bundle, git-friendly diffs) with an optional helper script/button in the viewer to export `.glb` files via `GLTFExporter` if anyone wants to tweak them in Blender later.
+
+---
+
+## Hard Technical Conventions
+
+1. **Orientation & pivot (all models):**
+   - Right-handed Three.js space: `+X` right, `+Y` up, **`-Z` forward**.
+   - Bottom-center ground contact at `y = 0` for cars and props; power-up pickups centered at `[0, 0, 0]` fitting inside roughly a `1.0 × 1.0 × 1.0` cube.
+2. **Shading & materials:**
+   - `flatShading: true`, matte `MeshStandardMaterial` (`roughness: 0.85–0.92` environment/props, `0.48–0.58` satin car body paint, `metalness: 0.0–0.08`).
+   - Share material instances where colours repeat so Three.js can batch cleanly.
+   - No heavy image textures or normal maps.
+3. **Triangle budgets (MacBook Neo A18 Pro, 5-core GPU, fanless):**
+   - Cars: **≤ 1,500 tris each**
+   - Power-ups: **≤ 400 tris each**
+   - Park props: **≤ 300 tris each**
+4. **Public factory contract (`client/src/models/index.ts`):**
+   ```ts
+   import type { CarColorId, CarId, PowerUpId } from "@dbr/shared";
+   import type * as THREE from "three";
+
+   export interface CarRig {
+     root: THREE.Group;           // forward = -Z, bottom = y=0
+     bodyMeshes: THREE.Mesh[];    // paint meshes (for live recolour/ghost opacity)
+     wheels: {
+       fl: THREE.Group;           // steer (rotation.y) + spin (rotation.x)
+       fr: THREE.Group;
+       rl: THREE.Group;           // spin (rotation.x)
+       rr: THREE.Group;
+     };
+     antennaPivot: THREE.Group;   // flexible RC whip antenna wobble pivot
+     blobShadow: THREE.Mesh;      // grounded translucent contact shadow
+     triangleCount: number;
+   }
+
+   export function createCarMesh(carId: CarId, colorId?: CarColorId): CarRig;
+   export function createPowerUpMesh(powerUpId: PowerUpId, variant?: "pickup" | "world"): THREE.Group;
+   export function createItemCrateMesh(): THREE.Group; // floating '?' arcade crate
+   export function createPropGeometry(propId: PropId): { geometry: THREE.BufferGeometry; material: THREE.Material }; // InstancedMesh-ready
+   export function createPropMesh(propId: PropId): THREE.Group;
+   ```
+
+---
+
+## Deliverable 1: Launch Cars (2 Cars — Normal Proportions + RC Whip Antenna)
+
+Both cars should look unmistakably like the real cars at **normal automotive proportions** (NOT oversized cartoon wheels or chibi bodies), with a **thin rear-mounted RC whip antenna + bright bobble tip** giving them their unmistakable RC-racer identity.
+
+1. **`mx5_nd` — Mazda MX-5 (ND Roadster)** (`canonicalLength: 3.92`, `canonicalWidth: 1.74`, `canonicalHeight: 1.24`)
+   - **Colours:** **Soul Red** `#C92A2A` *(default)* with `#FF5A26` antenna tip; **Racing Blue** `#2563EB` *(optional)* with `#60A5FA` tip.
+   - **Signature details:** Long sculpted hood with subtle nose drop, signature smiling front grille opening, swept-back almond headlights, open-top two-seat cockpit with matte charcoal seats & low windshield frame, dual rounded roll hoops behind seats, stubby rear deck with twin round taillights, twin exhaust tips, subtle ducktail lip, 4 clean 5-spoke low-poly alloy wheels, **thin flexible RC whip antenna on rear-right quarter panel**.
+
+2. **`subaru_xv` — Subaru XV (Crosstrek Crossover)** (`canonicalLength: 4.46`, `canonicalWidth: 1.80`, `canonicalHeight: 1.60`)
+   - **Colours:** **Sunshine Orange** `#EA580C` *(default)* with `#FDBA74` tip; **Sunburst Yellow** `#EAB308` *(optional)* with `#FEF08A` tip.
+   - **Signature details:** Slightly lifted ground clearance, boxy crossover hatchback silhouette, unmistakable **matte charcoal wheel-arch & lower-body cladding** (`#2E3238`), hexagonal grille with horizontal bar, C-shaped headlights, tinted cabin glasshouse, **twin black roof rails**, rear roof spoiler, chunky hatchback tailgate with wrap-around taillights, **thin flexible RC whip antenna mounted behind the roof rails**.
+
+### REQUIRED HUMAN PROMPT (After Building MX-5 & XV)
+Once both launch cars are built and verified in `models-viewer.html`, **pause and explicitly ask the supervising human**:
+> *"Both the Mazda MX-5 (ND) and Subaru XV are built and ready to view. Which additional cars would you like me to model next? (Please share model/generation, default + optional colours, and any fun RC mods!)"*
+
+Keep the car builder registry data-driven so any new car can be added cleanly to `packages/shared/src/cars.ts` and `client/src/models/cars/`.
+
+---
+
+## Deliverable 2: All 24 Power-Up Models (+ Shared `?` Crate)
+
+Build the shared floating **`?` Item Crate** (translucent-ish sunny golden/teal beveled cube with crisp canvas-textured `?` faces and gentle inner glow) **plus distinct, readable low-poly meshes for all 24 power-ups** defined in [`packages/shared/src/powerups.ts`](../../packages/shared/src/powerups.ts):
+
+| # | `PowerUpId` | Category | Low-Poly Silhouette Idea |
+|---:|---|---|---|
+| 1 | `lipo_turbo` | Speed | Chunky rectangular LiPo battery pack with yellow XT60 plug & lightning decal |
+| 2 | `triple_cell` | Speed | Trio of strapped glowing orange-gold battery cells |
+| 3 | `nitro_canister` | Speed | Cyan pressurized cylinder with red valve & pressure gauge |
+| 4 | `coil_spring` | Speed | Bright lime coiled shock spring compressed between anodized caps |
+| 5 | `aero_wing` | Speed | Oversized chunky RC carbon/blue GT rear wing with endplates |
+| 6 | `pinecone_cannon` | Offense | Layered faceted brown pinecone (stacked tilted scales) |
+| 7 | `homing_duck` | Offense | Cheeky yellow rubber duck wearing mini red racing goggles |
+| 8 | `pinecone_trio` | Offense | Cluster of 3 mini pinecones arranged in an orbit triangle |
+| 9 | `park_boomerang` | Offense | Classic curved Aussie timber boomerang with painted stripes |
+| 10 | `bottle_rocket` | Offense | Red & white striped fizzy rocket with angled cardboard fins |
+| 11 | `swooping_magpie` | Offense | Iconic black-and-white Australian magpie mid-swoop (wings swept, sharp beak) |
+| 12 | `mud_puddle` | Trap | Flat irregular glossy-brown puddle splat with chunky raised mud globs |
+| 13 | `safety_cone` | Trap | Signal-orange traffic cone with white stripe & square charcoal base |
+| 14 | `popup_sprinkler` | Trap | Lawn sprinkler nozzle head with crisp cyan water-arc fins |
+| 15 | `gumnut_scatter` | Trap | Trio of faceted woody Australian gumnuts with spiky rims |
+| 16 | `duck_parade` | Trap | Mini Belvoir Lake duckling (or trio formation) ready to waddle |
+| 17 | `poly_shield` | Defense | Faceted low-poly icosphere bubble (semi-transparent cyan wireframe/edges) |
+| 18 | `rc_magnet` | Defense | Classic chunky red horseshoe magnet with silver tips |
+| 19 | `ghost_frequency` | Defense | Stylised glowing purple radio-wave icon / hooded ghost chip |
+| 20 | `pit_wrench` | Defense | Oversized satin-silver open-end spanner wrench |
+| 21 | `radio_jammer` | Chaos | Mini RC transmitter antenna tower emitting jagged pink static rings |
+| 22 | `monster_wheels` | Chaos | Oversized knobby green-hub monster truck tire |
+| 23 | `micro_shrink` | Chaos | Purple zapper ray prism / shrinking concentric rings |
+| 24 | `tele_beacon` | Chaos | Teal glowing diamond waypoint pin hovering over a ring pad |
+
+Where appropriate (`variant: "world"`), adjust orientation/scale so traps lie flat on the track and projectiles face `-Z`.
+
+---
+
+## Deliverable 3: Modular Belvoir Park Prop Kit
+
+Match [`style-reference.png`](../reference/style-reference.png) directly so `agent-map` can instance hundreds of these at low draw-call cost:
+
+- **Foliage:** `pine_tree` (3-tier slightly wobbly matte sage conifer, just like the reference), `gum_tree` (Australian eucalyptus — pale crooked trunk + airy olive/sage faceted canopy clusters), `bush_cluster`, `flower_daisy`, `flower_marigold`, `mushroom_red`, `grass_tuft`.
+- **Natural details:** `boulder_a`, `boulder_b` (cool granite jittered icosahedrons), `stepping_stone`, `hollow_log` (with yellow shelf fungi!), `tree_stump`.
+- **Park & Belvoir landmarks:** `fence_rail` (2-rail timber split-rail segment matching reference), `park_bench`, `picnic_table`, `bbq_shelter` (gable tin roof on timber posts), `woodfired_oven` (Belvoir Park's iconic community oven!), `toilet_block`, `playground_tower` (chunky timber platform + twisted bright slide), `boardwalk_post`.
+- **Race dressing:** `start_arch` (checkered RC banner arch with twin timber/truss pillars), `boost_chevron` (flat glowing arrow pad), `traffic_cone`.
+
+---
+
+## Deliverable 4: Standalone Showcase Viewer (`client/models-viewer.html`)
+
+Build a clean interactive Vite entry page (`client/models-viewer.html`) so your human supervisor can visually inspect everything without waiting on the map or server:
+- Tabs/sections: **Cars** (with live colour switcher Red/Blue & Orange/Yellow + wheel steer/spin & antenna wobble preview!), **24 Power-Ups** (turntable grid with labels & IDs), **Belvoir Park Props**.
+- Displays **live triangle count** and **draw-call count** per asset, flagging anything over budget in red.
+- Optional **Export `.glb`** button using Three.js `GLTFExporter`.
+- Use the exact lighting/sky/fog recipe from [`STYLE_GUIDE.md`](../../STYLE_GUIDE.md) so colours match in-game.
+
+---
+
+## Verification Checklist
+- [ ] Both cars face `-Z`, rest cleanly on `y = 0`, have named `wheel_fl/fr/rl/rr` and `antenna_pivot`, and stay ≤ 1,500 tris.
+- [ ] All 24 `PowerUpId`s from `packages/shared/src/powerups.ts` return a unique, readable mesh ≤ 400 tris.
+- [ ] Prop kit matches `style-reference.png` palette & silhouette charm; repeated props export `InstancedMesh`-ready geometry/material.
+- [ ] Screenshot `models-viewer.html` (or verify visually) and **prompt the supervising human for extra cars to add**.

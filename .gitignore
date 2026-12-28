@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+.pnp/
+.pnp.js
+
+# Build outputs
+dist/
+build/
+.vite/
+*.tsbuildinfo
+
+# Tauri / native macOS packaging
+src-tauri/target/
+*.dmg
+*.app/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Logs, temp & env
+*.tmp
+*.log
+npm-debug.log*
+.env
+.env.local
+.env.*.local
