@@ -14,30 +14,27 @@
 
 ## Mission
 
-Faithfully recreate **Belvoir Park / Sumsion Gardens (`VVPQ+5H`, Wodonga, Victoria)** as a playable, sunlit, flat-shaded **low-poly 3D arcade race track** matching [`style-reference.png`](../reference/style-reference.png) — using the real OpenStreetMap vectors in [`belvoir-park-osm.json`](../map-data/belvoir-park-osm.json).
+Faithfully recreate **The Belvoir Park Playground & its immediate surrounds (`VVPQ+5H`, Wodonga, Victoria)** as an open, drive-anywhere, sunlit, flat-shaded **low-poly 3D playground arena** matching [`style-reference.png`](../reference/style-reference.png) and real aerial/OSM references ([`belvoir-park-osm.json`](../map-data/belvoir-park-osm.json)). Artificial racing barriers are intentionally deferred so the team can start with a realistic recreation of the playground itself and dial in barrier layouts later.
+
+*(Note: The AFL oval is excluded from this arena focus.)*
 
 ---
 
-## Real-World Park Layout & Landmarks to Recreate
+## Real-World Playground Layout & Landmarks to Recreate
 
-From `belvoir-park-osm.json` (`+X` East, `-Z` North, `+Y` Up; `1 unit = 1 meter` before `WORLD_SCALE`):
+From `belvoir-park-osm.json` (`+X` East, `-Z` North, `+Y` Up; `1 unit = 1 meter` before `WORLD_SCALE`), focusing on `x ∈ [-130, +115], z ∈ [-95, +125]` with scenic outer framing out to `x ∈ [-200, +185], z ∈ [-175, +190]`:
 
-1. **Belvoir Lake & Lagoon + Island(s)**
-   - Deduplicate/reconcile the overlapping OSM water multipolygons (`rel/454734`, `rel/3901906`, `rel/3901925`, `rel/10228485`) into a crisp, flat faceted lake surface at `y = -0.35` with a pale foam shoreline trim (`#B8DDE8`) and softly sloped earthen banks.
-   - Keep the **inner island(s)** raised above water (`y = +0.25`) connected by the **wooden boardwalk bridge** (`bridge: "boardwalk"` in `paths`) — awesome visual landmark and fun arcade shortcut!
-   - Include the wetland ponds and subtle edge framing for House Creek / Wodonga Creek.
-2. **Primary Racing Circuit (~1.2 km Lakeside Loop)**
-   - Trace the sealed accessible path network circling Belvoir Lake from `paths` into a smooth, closed `THREE.CatmullRomCurve3` racing spline with generous arcade track width (base `~10–12 m` wide so overtaking and drifting feel awesome; multiplied by `TRACK_WIDTH_SCALE`!).
-   - Widen corners subtly, smooth any sharp OSM kinks into fun drift sweepers, and add subtle stepping-stone kerbs (`#B4C0CC`) on outer bends just like [`style-reference.png`](../reference/style-reference.png).
-   - Provide **2–3 fun arcade alternate lines / shortcuts** (e.g., cutting across the boardwalk island bridge, sweeping past the car park apron, dipping alongside the playground corner).
-3. **Park Zones & Iconic Landmarks**
-   - **Both Belvoir Park Playgrounds** (`kind: "playground"`): soft sand surface (`#D8C39A`), climbing tower, twisted slide, swings, shaded sails.
-   - **Fenced Off-Leash Dog Park** (`kind: "dog_park"`): split-rail/mesh perimeter fence framing the outer straight.
-   - **BBQ Shelters, Picnic Tables & Community Wood-Fired Oven** (`amenity: "bbq" | "shelter"`, `leisure: "picnic_table"`): place at real OSM POI coordinates.
-   - **Toilet Block, Fitness Stations, AFL Oval (`pitch`), Car Parks (`parking`)**: grounded low-poly pads & structures for unmistakable real-world recognition.
-   - **Surrounding Frame (`roads`):** Soft muted low-poly strips for **Huon St**, **Church St**, **Reuss Rd**, **High St**, and distant rolling hills/horizon hedge hiding the edge of the world (Hume Freeway edge framed with tree berms so players stay visually immersed).
-4. **Dressing & Nature (Style Reference Match)**
-   - Populate `wood`/`scrub` areas and `tree` POIs with **instanced** sage pine trees & Australian gum trees, jittered granite boulders, hollow logs with yellow fungi, split-rail timber fences, daisies, orange wildflowers, and occasional red toadstools.
+1. **Belvoir Lagoon South Shore & Island Backdrop**
+   - Faithful south shoreline of Belvoir Lagoon (`rel/3901906`) along the north edge of the playground (`y = -0.35`, foam trim `#B8DDE8`, gently sloped earthen banks), plus the eastern inner island and south footbridge (`way/293645791`) visible across the water.
+2. **Stage 2 Adventure Playground (West / NW)**
+   - **Outdoor Gym** with green square shade sail & 4 stations, **twin flying foxes** parallel to the lakeside path, low see-through safety fence along the lagoon, **circular green lawn mound** framed by OSM paths (`way/1237163745/47/48`), **west all-abilities softfall zone** (wheelchair carousel, basket swing, rope snake swing), **wheelchair-accessible BBQ shelter**, **7.3m climbing tower (Monolith)** with **4m twisted slide**, **3m climbing boulder**, and **Ninja Warrior obstacle course**.
+3. **Stage 1 Multi-Age Playground (Center-East, `way/1046380124`)**
+   - **Elevated timber boardwalks** from exact OSM paths (`way/1082448472`, `way/1559432842`, etc.) at `y = +0.30` with smooth drive-on ramp transitions, **roofed elevated decks/forts** (`way/1559432840/41/44`) with wave slides, **curved terraced sensory/slide mound** inside dense canopy, **fenced junior/toddler zone** (`way/1082448471` with open driving gates, sandpit, boat play structure, Liberty Swing, green/blue triangular shade sails), and **south-central BBQ shelter** (`way/1559432854`).
+4. **South Open Playground & Immediate Surrounds**
+   - **South open bark/sand playground** with circular blue pad & **pyramid rope climber**, birds-nest swing, timber pergola, scattered small square picnic gazebos, and **South Car Park** (`way/293658178`).
+   - **The Celebration Garden** (`(18.6, -71.0)`), **Main Huon St Car Park** (`way/1559317534/5`) with diagonal bays, **BBQ shelter** (`way/1559317538`), **community wood-fired oven**, **Public Toilets** (`way/1082448464`), **west tree-lined concrete path** (`way/294490836`) with green shade sails (`way/1094019822`), and **SE drainage swale** with white triangular shade sails and dense gum/deciduous canopy.
+5. **Default Playground Loop (`TrackDefinition`)**
+   - A smooth closed spline (~560–640 m) weaving along the wide playground perimeter walkways & aprons (open drive-anywhere — **no artificial barriers** yet) so `agent-gameplay` and `agent-networking` can run laps immediately with checkpoints, 8 start slots, and floating `?` crate pads.
 
 ---
 

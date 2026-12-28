@@ -2,12 +2,15 @@
 
 > **Branch:** `feat/models`
 > **Owned paths:** `client/src/models/`, `client/models-viewer.html` (do **not** edit `client/src/map/`, `client/src/gameplay/`, `client/src/net/`, or `server/`)
+> **Scaffolding note:** Root npm workspaces, `tsconfig.base.json`, `client/package.json`, `client/tsconfig.json`, and `client/vite.config.ts` are already set up on `feat/map`. `client/vite.config.ts` automatically picks up `client/models-viewer.html` when you create it, and `@dbr/shared` resolves cleanly.
+>
 > **Required reading first:**
 > - [`../../STYLE_GUIDE.md`](../../STYLE_GUIDE.md)
 > - [`../reference/style-reference.png`](../reference/style-reference.png)
 > - [`../../packages/shared/src/config.ts`](../../packages/shared/src/config.ts)
 > - [`../../packages/shared/src/cars.ts`](../../packages/shared/src/cars.ts)
 > - [`../../packages/shared/src/powerups.ts`](../../packages/shared/src/powerups.ts)
+> - [`../../client/src/map/types.ts`](../../client/src/map/types.ts) *(for exact `PropId` & `PropProvider` contract)*
 
 ---
 
@@ -115,14 +118,30 @@ Where appropriate (`variant: "world"`), adjust orientation/scale so traps lie fl
 
 ---
 
-## Deliverable 3: Modular Belvoir Park Prop Kit
+## Deliverable 3: Modular Belvoir Park Playground Prop Kit
 
-Match [`style-reference.png`](../reference/style-reference.png) directly so `agent-map` can instance hundreds of these at low draw-call cost:
+Match [`style-reference.png`](../reference/style-reference.png) directly so `agent-map` can instance hundreds of these at low draw-call cost. The exact `PropId` union is defined in [`client/src/map/types.ts`](../../client/src/map/types.ts) (focused on **The Belvoir Park Playground & Immediate Surrounds** — AFL oval excluded):
 
-- **Foliage:** `pine_tree` (3-tier slightly wobbly matte sage conifer, just like the reference), `gum_tree` (Australian eucalyptus — pale crooked trunk + airy olive/sage faceted canopy clusters), `bush_cluster`, `flower_daisy`, `flower_marigold`, `mushroom_red`, `grass_tuft`.
-- **Natural details:** `boulder_a`, `boulder_b` (cool granite jittered icosahedrons), `stepping_stone`, `hollow_log` (with yellow shelf fungi!), `tree_stump`.
-- **Park & Belvoir landmarks:** `fence_rail` (2-rail timber split-rail segment matching reference), `park_bench`, `picnic_table`, `bbq_shelter` (gable tin roof on timber posts), `woodfired_oven` (Belvoir Park's iconic community oven!), `toilet_block`, `playground_tower` (chunky timber platform + twisted bright slide), `boardwalk_post`.
-- **Race dressing:** `start_arch` (checkered RC banner arch with twin timber/truss pillars), `boost_chevron` (flat glowing arrow pad), `traffic_cone`.
+- **Foliage & Nature:** `pine_tree`, `gum_tree`, `deciduous_tree`, `bush_cluster`, `flower_daisy`, `flower_marigold`, `grass_tuft`, `boulder_a`, `boulder_b`, `creek_boulder`, `climbing_boulder`, `stepping_stone`, `hollow_log`, `tree_stump`.
+- **Playground Equipment (Stage 1 & Stage 2):** `climbing_tower` *(7.3 m Monolith tower)*, `twisted_slide` *(4 m spiral slide)*, `wave_slide`, `flying_fox_post`, `ninja_obstacle`, `swing_set`, `basket_swing`, `liberty_swing`, `carousel_wheelchair`, `spinner_donut`, `seesaw_spinner`, `spider_dome`, `pyramid_climber`, `boat_play_structure`, `outdoor_gym_station`, `leaf_canopy`, `shade_sail_tri`, `shade_sail_quad`.
+- **Park Structures & Furnishings:** `fence_rail`, `safety_fence_low`, `boardwalk_post`, `park_bench`, `picnic_table`, `bbq_shelter`, `small_gazebo`, `toilet_block`, `drinking_fountain`, `waste_basket`, `bike_rack`, `woodfired_oven`, `parking_bollard`.
+- **Race Dressing *(optional overlay)*:** `start_arch`, `boost_chevron`, `traffic_cone`.
+
+### Plugging into `agent-map` (`PropProvider`)
+Implement a `PropProvider` object matching [`client/src/map/types.ts`](../../client/src/map/types.ts) so `buildBelvoirParkMap({ propProvider })` swaps seamlessly from its inline low-poly placeholders to your kit:
+```ts
+export interface PropAsset {
+  /** InstancedMesh-ready merged geometry (vertexColors recommended so each prop is 1 draw call). */
+  geometry: THREE.BufferGeometry;
+  material: THREE.Material;
+}
+
+export interface PropProvider {
+  getPropGeometry(propId: PropId): PropAsset | null;
+  createPropMesh?(propId: PropId): THREE.Object3D | null;
+}
+```
+Prefer returning a single vertex-colored merged `BufferGeometry` + matte `MeshStandardMaterial` per `PropId` so instanced props stay inside the 150 map draw-call budget.
 
 ---
 

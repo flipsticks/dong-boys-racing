@@ -1,0 +1,449 @@
+/**
+ * Standalone interactive viewer for Belvoir Park Playground (`client/map-viewer.html`).
+ * Uses the exact lighting, sky, fog, and DPR cap from `STYLE_GUIDE.md`.
+ */
+
+import * as THREE from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { buildBelvoirParkMap } from "./index";
+import type { BuiltMap } from "./types";
+
+type CameraMode = "orbit" | "topdown" | "flyover" | "lap";
+
+interface ZonePreset {
+  pos: [number, number, number];
+  target: [number, number, number];
+}
+
+const ZONE_PRESETS: Record<string, ZonePreset> = {
+  stage2: { pos: [-112, 24, 2], target: [-86, 2.5, -20] }, // Monolith tower, dual slides, swirling carousel, Ninja Warrior course, Outdoor Gym
+  creek: { pos: [-72, 22, 28], target: [-52, 1.5, -6] }, // Wooden creek bridge, Spider-Web dome, spinny dish, twin flying foxes, dry rocky creek
+  stage1: { pos: [12, 22, 20], target: [-10, 1.8, -4] }, // Planked boardwalks, cream/sage forts, 5 mint leaf canopies, 3 shade sails, internal fences, mosaic plaza
+  south: { pos: [-8, 22, 66], target: [-32, 1.5, 38] }, // Fenced Liberty Swing compound, multi-bay climbing frame, tilted donut spinner, seesaw spinner, swings
+  garden: { pos: [38, 22, -46], target: [18.6, 0.5, -71] },
+  carpark: { pos: [92, 28, -8], target: [62, 1.0, -24] },
+};
+
+const canvas = document.getElementById("app") as HTMLCanvasElement;
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+
+// Exact STYLE_GUIDE.md atmosphere
+const scene = new THREE.Scene();
+scene.background = new THREE.Color("#D8E7B8");
+const fog = new THREE.Fog("#D8E5B8", 130, 380);
+scene.fog = fog;
+
+const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.5, 900);
+camera.position.set(-34, 88, 126);
+
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.target.set(-34, 0, 8);
+controls.maxPolarAngle = Math.PI * 0.485;
+controls.update();
+
+// Exact STYLE_GUIDE.md lighting
+const hemi = new THREE.HemisphereLight("#EBF5FF", "#8FA85A", 0.95);
+scene.add(hemi);
+
+const sun = new THREE.DirectionalLight("#FFF7E0", 1.35);
+sun.position.set(85, 120, 65);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.camera.near = 20;
+sun.shadow.camera.far = 360;
+const d = 135;
+sun.shadow.camera.left = -d;
+sun.shadow.camera.right = d;
+sun.shadow.camera.top = d;
+sun.shadow.camera.bottom = -d;
+sun.shadow.bias = -0.0005;
+scene.add(sun);
+
+// State
+let worldScale = 1.0;
+let trackWidthScale = 1.0;
+let cameraMode: CameraMode = "orbit";
+let builtMap: BuiltMap | null = null;
+
+// Debug overlay groups
+const grpTrack = new THREE.Group();
+const grpPads = new THREE.Group();
+const grpColliders = new THREE.Group();
+const grpSurface = new THREE.Group();
+grpTrack.visible = false;
+grpPads.visible = false;
+grpColliders.visible = false;
+grpSurface.visible = false;
+scene.add(grpTrack, grpPads, grpColliders, grpSurface);
+
+function clearGroup(g: THREE.Group) {
+  while (g.children.length > 0) {
+    const child = g.children.pop()!;
+    if ((child as THREE.Mesh).geometry) (child as THREE.Mesh).geometry.dispose();
+    const mat = (child as THREE.Mesh).material;
+    if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+    else if (mat) mat.dispose();
+  }
+}
+
+function buildDebugOverlays(map: BuiltMap) {
+  clearGroup(grpTrack);
+  clearGroup(grpPads);
+  clearGroup(grpColliders);
+  clearGroup(grpSurface);
+
+  const track = map.track;
+  const ws = worldScale;
+
+  // 1. Track spline + checkpoints
+  const pts = track.waypoints.map((w) => new THREE.Vector3(w.x, w.y + 0.35 * ws, w.z));
+  pts.push(pts[0].clone());
+  const lineGeo = new THREE.BufferGeometry().setFromPoints(pts);
+  const lineMat = new THREE.LineBasicMaterial({ color: 0xff5a26 });
+  grpTrack.add(new THREE.Line(lineGeo, lineMat));
+
+  const cpMatNorm = new THREE.MeshBasicMaterial({ color: 0x2563eb, transparent: true, opacity: 0.45, side: THREE.DoubleSide });
+  const cpMatFin = new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.65, side: THREE.DoubleSide });
+  for (const cp of track.checkpoints) {
+    const geo = new THREE.PlaneGeometry(cp.width, 2.8 * ws);
+    const mesh = new THREE.Mesh(geo, cp.isFinishLine ? cpMatFin : cpMatNorm);
+    mesh.position.set(cp.center.x, cp.center.y + 1.45 * ws, cp.center.z);
+    mesh.rotation.y = Math.atan2(cp.forward.x, cp.forward.z);
+    grpTrack.add(mesh);
+  }
+
+  // 2. Start grid slots & item pads (batched InstancedMesh = 2 draw calls)
+  const dbgDummy = new THREE.Object3D();
+  const slotGeo = new THREE.BoxGeometry(1.8 * ws, 0.45 * ws, 3.6 * ws);
+  const slotIm = new THREE.InstancedMesh(slotGeo, new THREE.MeshBasicMaterial({ color: 0x16a34a }), track.startSlots.length);
+  track.startSlots.forEach((slot, i) => {
+    dbgDummy.position.set(slot.position.x, slot.position.y + 0.25 * ws, slot.position.z);
+    dbgDummy.rotation.set(0, slot.yaw, 0);
+    dbgDummy.scale.set(1, 1, 1);
+    dbgDummy.updateMatrix();
+    slotIm.setMatrixAt(i, dbgDummy.matrix);
+  });
+  slotIm.instanceMatrix.needsUpdate = true;
+  grpPads.add(slotIm);
+
+  const padGeo = new THREE.BoxGeometry(1.0 * ws, 1.0 * ws, 1.0 * ws);
+  const padIm = new THREE.InstancedMesh(padGeo, new THREE.MeshBasicMaterial({ color: 0xf59e0b }), track.itemPads.length);
+  track.itemPads.forEach((pad, i) => {
+    dbgDummy.position.set(pad.position.x, pad.position.y, pad.position.z);
+    dbgDummy.rotation.set(0.4, 0.7, 0.2);
+    dbgDummy.scale.set(1, 1, 1);
+    dbgDummy.updateMatrix();
+    padIm.setMatrixAt(i, dbgDummy.matrix);
+  });
+  padIm.instanceMatrix.needsUpdate = true;
+  grpPads.add(padIm);
+
+  // 3. Colliders (batched InstancedMesh = 1 draw call for all circles + 1 for segments)
+  const circles = track.colliders.filter((c) => c.kind === "circle");
+  if (circles.length > 0) {
+    const cylGeo = new THREE.CylinderGeometry(1, 1, 1, 8);
+    const cylIm = new THREE.InstancedMesh(cylGeo, new THREE.MeshBasicMaterial({ color: 0xdc2626, wireframe: true }), circles.length);
+    circles.forEach((col, i) => {
+      if (col.kind !== "circle") return;
+      dbgDummy.position.set(col.x, map.getGroundHeightAt(col.x, col.z) + col.height * 0.5, col.z);
+      dbgDummy.rotation.set(0, 0, 0);
+      dbgDummy.scale.set(col.radius, col.height, col.radius);
+      dbgDummy.updateMatrix();
+      cylIm.setMatrixAt(i, dbgDummy.matrix);
+    });
+    cylIm.instanceMatrix.needsUpdate = true;
+    grpColliders.add(cylIm);
+  }
+  const sMat = new THREE.LineBasicMaterial({ color: 0xef4444 });
+  const segPts: THREE.Vector3[] = [];
+  for (const col of track.colliders) {
+    if (col.kind !== "segment") continue;
+    const y1 = map.getGroundHeightAt(col.x1, col.z1) + 0.5 * ws;
+    const y2 = map.getGroundHeightAt(col.x2, col.z2) + 0.5 * ws;
+    segPts.push(new THREE.Vector3(col.x1, y1, col.z1), new THREE.Vector3(col.x2, y2, col.z2));
+  }
+  if (segPts.length > 0) {
+    grpColliders.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(segPts), sMat));
+  }
+
+  // 4. Surface grid overlay (sampled every 4m for visual debugging)
+  const step = 4.0 * ws;
+  const minX = track.bounds.minX;
+  const maxX = track.bounds.maxX;
+  const minZ = track.bounds.minZ;
+  const maxZ = track.bounds.maxZ;
+  const cellGeo = new THREE.PlaneGeometry(step * 0.88, step * 0.88);
+  cellGeo.rotateX(-Math.PI / 2);
+  const cols = Math.floor((maxX - minX) / step);
+  const rows = Math.floor((maxZ - minZ) / step);
+  const total = cols * rows;
+  const im = new THREE.InstancedMesh(
+    cellGeo,
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, depthWrite: false }),
+    total
+  );
+  const surfColor = new THREE.Color();
+  const dummy = new THREE.Object3D();
+  const colorMap: Record<string, number> = {
+    grass: 0x65a30d,
+    path_paved: 0xd1d5db,
+    path_dirt: 0x92400e,
+    boardwalk: 0x7c2d12,
+    sand_playground: 0xfbbf24,
+    water_oob: 0x0284c7,
+  };
+  let idx = 0;
+  for (let rz = 0; rz < rows; rz++) {
+    for (let cx = 0; cx < cols; cx++) {
+      const x = minX + cx * step;
+      const z = minZ + rz * step;
+      const surf = map.getSurfaceAt(x, z);
+      const y = map.getGroundHeightAt(x, z) + 0.14 * ws;
+      dummy.position.set(x, y, z);
+      dummy.updateMatrix();
+      im.setMatrixAt(idx, dummy.matrix);
+      surfColor.setHex(colorMap[surf] ?? 0xffffff);
+      im.setColorAt(idx, surfColor);
+      idx++;
+    }
+  }
+  im.instanceMatrix.needsUpdate = true;
+  if (im.instanceColor) im.instanceColor.needsUpdate = true;
+  grpSurface.add(im);
+}
+
+function rebuildMap() {
+  if (builtMap) {
+    scene.remove(builtMap.root);
+    builtMap.dispose();
+  }
+  builtMap = buildBelvoirParkMap({
+    scale: { worldScale, trackWidthScale },
+  });
+  scene.add(builtMap.root);
+  fog.near = 130 * worldScale;
+  fog.far = 380 * worldScale;
+  buildDebugOverlays(builtMap);
+  updateStaticStats();
+}
+
+const elFps = document.getElementById("stFps")!;
+const elCalls = document.getElementById("stCalls")!;
+const elBudget = document.getElementById("stBudget")!;
+const elTris = document.getElementById("stTris")!;
+const elInst = document.getElementById("stInst")!;
+const elLen = document.getElementById("stLen")!;
+
+function updateStaticStats() {
+  if (!builtMap) return;
+  elInst.textContent = builtMap.stats.instanceCount.toLocaleString();
+  elLen.textContent = `${builtMap.track.totalLengthMeters.toFixed(0)} m`;
+}
+
+function setCameraMode(mode: CameraMode) {
+  cameraMode = mode;
+  document.querySelectorAll<HTMLButtonElement>("button[data-cam]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.cam === mode);
+  });
+  if (mode === "topdown") {
+    // North-up framing matching the Nearmap orthophoto directly.
+    camera.position.set(-34 * worldScale, 175 * worldScale, 12 * worldScale);
+    controls.target.set(-34 * worldScale, 0, 12 * worldScale);
+    controls.update();
+  } else if (mode === "orbit") {
+    controls.enableDamping = true;
+  }
+}
+
+// UI wiring
+document.querySelectorAll<HTMLButtonElement>("button[data-cam]").forEach((btn) => {
+  btn.addEventListener("click", () => setCameraMode(btn.dataset.cam as CameraMode));
+});
+
+document.querySelectorAll<HTMLButtonElement>("button[data-zone]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const z = ZONE_PRESETS[btn.dataset.zone!];
+    if (!z) return;
+    setCameraMode("orbit");
+    camera.position.set(z.pos[0] * worldScale, z.pos[1] * worldScale, z.pos[2] * worldScale);
+    controls.target.set(z.target[0] * worldScale, z.target[1] * worldScale, z.target[2] * worldScale);
+    controls.update();
+  });
+});
+
+(document.getElementById("chkTrack") as HTMLInputElement).addEventListener("change", (e) => {
+  grpTrack.visible = (e.target as HTMLInputElement).checked;
+});
+(document.getElementById("chkPads") as HTMLInputElement).addEventListener("change", (e) => {
+  grpPads.visible = (e.target as HTMLInputElement).checked;
+});
+(document.getElementById("chkColliders") as HTMLInputElement).addEventListener("change", (e) => {
+  grpColliders.visible = (e.target as HTMLInputElement).checked;
+});
+(document.getElementById("chkSurface") as HTMLInputElement).addEventListener("change", (e) => {
+  grpSurface.visible = (e.target as HTMLInputElement).checked;
+});
+(document.getElementById("chkShadows") as HTMLInputElement).addEventListener("change", (e) => {
+  const on = (e.target as HTMLInputElement).checked;
+  renderer.shadowMap.enabled = on;
+  sun.castShadow = on;
+  scene.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) {
+      const mat = (o as THREE.Mesh).material;
+      if (Array.isArray(mat)) mat.forEach((m) => (m.needsUpdate = true));
+      else if (mat) mat.needsUpdate = true;
+    }
+  });
+});
+
+const sldWs = document.getElementById("sldWorldScale") as HTMLInputElement;
+const sldTw = document.getElementById("sldTrackWidth") as HTMLInputElement;
+const valWs = document.getElementById("valWorldScale")!;
+const valTw = document.getElementById("valTrackWidth")!;
+
+sldWs.addEventListener("input", () => {
+  worldScale = Number(sldWs.value);
+  valWs.textContent = `${worldScale.toFixed(2)}×`;
+  rebuildMap();
+});
+sldTw.addEventListener("input", () => {
+  trackWidthScale = Number(sldTw.value);
+  valTw.textContent = `${trackWidthScale.toFixed(2)}×`;
+  rebuildMap();
+});
+
+const btnToggle = document.getElementById("btnTogglePanel")!;
+const panelBody = document.getElementById("panelBody")!;
+btnToggle.addEventListener("click", () => {
+  const collapsed = panelBody.classList.toggle("collapsed");
+  btnToggle.textContent = collapsed ? "Show" : "Hide";
+});
+
+window.addEventListener("resize", () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// Expose minimal test handle for automated QA verification
+declare global {
+  interface Window {
+    __dbrMapViewer?: {
+      setCameraMode: (m: CameraMode) => void;
+      goZone: (zone: string) => void;
+      setOverlay: (key: "track" | "pads" | "colliders" | "surface", val: boolean) => void;
+      getStats: () => {
+        drawCalls: number;
+        triangles: number;
+        staticDrawCalls: number;
+        instanceCount: number;
+        loopMeters: number;
+      };
+    };
+  }
+}
+
+window.__dbrMapViewer = {
+  setCameraMode,
+  goZone(zone: string) {
+    const z = ZONE_PRESETS[zone];
+    if (!z) return;
+    setCameraMode("orbit");
+    camera.position.set(z.pos[0] * worldScale, z.pos[1] * worldScale, z.pos[2] * worldScale);
+    controls.target.set(z.target[0] * worldScale, z.target[1] * worldScale, z.target[2] * worldScale);
+    controls.update();
+  },
+  setOverlay(key, val) {
+    if (key === "track") {
+      grpTrack.visible = val;
+      (document.getElementById("chkTrack") as HTMLInputElement).checked = val;
+    } else if (key === "pads") {
+      grpPads.visible = val;
+      (document.getElementById("chkPads") as HTMLInputElement).checked = val;
+    } else if (key === "colliders") {
+      grpColliders.visible = val;
+      (document.getElementById("chkColliders") as HTMLInputElement).checked = val;
+    } else if (key === "surface") {
+      grpSurface.visible = val;
+      (document.getElementById("chkSurface") as HTMLInputElement).checked = val;
+    }
+  },
+  getStats() {
+    return {
+      drawCalls: renderer.info.render.calls,
+      triangles: renderer.info.render.triangles,
+      staticDrawCalls: builtMap?.stats.drawCalls ?? 0,
+      instanceCount: builtMap?.stats.instanceCount ?? 0,
+      loopMeters: builtMap?.track.totalLengthMeters ?? 0,
+    };
+  },
+};
+
+// Init
+rebuildMap();
+
+let lastTime = performance.now();
+let fpsFrames = 0;
+let fpsAccum = 0;
+let lapProgress = 0;
+
+function animate(now: number) {
+  requestAnimationFrame(animate);
+  const dt = Math.min(0.1, (now - lastTime) / 1000);
+  lastTime = now;
+
+  const tSec = now * 0.001;
+  builtMap?.update(tSec);
+
+  if (cameraMode === "flyover") {
+    const ang = tSec * 0.14;
+    const rad = 118 * worldScale;
+    const cx = -14 * worldScale;
+    const cz = -4 * worldScale;
+    camera.position.set(cx + Math.cos(ang) * rad, 56 * worldScale, cz + Math.sin(ang) * rad);
+    controls.target.set(cx, 1.5 * worldScale, cz);
+    controls.update();
+  } else if (cameraMode === "lap" && builtMap) {
+    const wps = builtMap.track.waypoints;
+    lapProgress = (lapProgress + dt * 0.045) % 1;
+    const fIdx = lapProgress * wps.length;
+    const i0 = Math.floor(fIdx) % wps.length;
+    const i1 = (i0 + 1) % wps.length;
+    const iLook = (i0 + 5) % wps.length;
+    const u = fIdx - Math.floor(fIdx);
+    const px = wps[i0].x + (wps[i1].x - wps[i0].x) * u;
+    const py = wps[i0].y + (wps[i1].y - wps[i0].y) * u + 2.4 * worldScale;
+    const pz = wps[i0].z + (wps[i1].z - wps[i0].z) * u;
+    camera.position.set(px, py, pz);
+    camera.lookAt(wps[iLook].x, wps[iLook].y + 1.2 * worldScale, wps[iLook].z);
+  } else {
+    controls.update();
+  }
+
+  renderer.render(scene, camera);
+
+  // Telemetry update
+  fpsFrames++;
+  fpsAccum += dt;
+  if (fpsAccum >= 0.4) {
+    const fps = Math.round(fpsFrames / fpsAccum);
+    const calls = renderer.info.render.calls;
+    elFps.textContent = String(fps);
+    elCalls.textContent = String(calls);
+    elCalls.className = calls > 150 ? "over-budget" : "ok-budget";
+    elBudget.textContent = calls > 150 ? "(OVER 150!)" : "(≤150 OK)";
+    elTris.textContent = renderer.info.render.triangles.toLocaleString();
+    fpsFrames = 0;
+    fpsAccum = 0;
+  }
+}
+
+requestAnimationFrame(animate);
