@@ -472,7 +472,7 @@ export class RaceSimulation {
 
       for (const car of this.cars) {
         // Don't pick up new Esky items while the 4.5s Aussie Thong is still active
-        if (car.thongActiveSec > 0) continue;
+        if (car.thongActiveSec > 0 || car.heldPowerUp || car.rouletteSec > 0) continue;
         const dx = car.x - pad.x;
         const dz = car.z - pad.z;
         if (dx * dx + dz * dz <= pickupRadiusSq) {
@@ -483,7 +483,7 @@ export class RaceSimulation {
             car.rouletteTarget = rolled;
             car.rouletteSec = car.isPlayer ? 0.95 : 0.45;
             car.rouletteDisplay = DEMO_POWERUP_IDS[0];
-            this.events.push({ type: "item_pickup", carId: car.id, x: pad.x, z: pad.z });
+            this.events.push({ type: "item_pickup", padId: pad.id, powerUpId: rolled, carId: car.id, x: pad.x, z: pad.z });
           }
           break;
         }

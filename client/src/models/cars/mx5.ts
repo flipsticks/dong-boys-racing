@@ -8,6 +8,11 @@ export interface CarRig {
   antennaPivot: THREE.Group;
   blobShadow: THREE.Mesh;
   triangleCount: number;
+  effects?: {
+    filler: THREE.Group;
+    setCap(open: number): void;
+    lights(brake: boolean, reverse: boolean, drift: boolean, seconds: number): void;
+  };
 }
 
 /** Canonical 3.92 × 1.74 metre roadster. Nose points toward -Z. */

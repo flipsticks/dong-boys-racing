@@ -376,7 +376,7 @@ export type SimEvent =
   | { type: "hop"; carId: string }
   | { type: "drift_tier"; carId: string; tier: 1 | 2 }
   | { type: "mini_turbo"; carId: string; tier: 1 | 2 }
-  | { type: "item_pickup"; carId: string; x: number; z: number }
+  | { type: "item_pickup"; padId: string; powerUpId: DemoPowerUpId; carId: string; x: number; z: number }
   | { type: "roulette_lock"; carId: string; powerUpId: DemoPowerUpId }
   | { type: "powerup_use"; carId: string; powerUpId: DemoPowerUpId }
   | { type: "shield_ready"; carId: string }

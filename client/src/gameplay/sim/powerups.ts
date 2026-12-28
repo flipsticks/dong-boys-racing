@@ -215,7 +215,7 @@ export function activatePowerUp(
       const dirX = -fx * Math.cos(backArcAngle) + rx * Math.sin(backArcAngle);
       const dirZ = -fz * Math.cos(backArcAngle) + rz * Math.sin(backArcAngle);
       const dirLen = Math.hypot(dirX, dirZ) || 1;
-      const rollSpeed = 7.6 * (params.baseTopSpeed / 31);
+      const rollSpeed = 15.2 * (params.baseTopSpeed / 31);
       const rvx = (dirX / dirLen) * rollSpeed;
       const rvz = (dirZ / dirLen) * rollSpeed;
 

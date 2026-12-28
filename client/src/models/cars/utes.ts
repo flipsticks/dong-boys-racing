@@ -42,6 +42,8 @@ function createUte(id: CarId, shape: Shape, colorId?: CarColorId): CarRig {
   const sill = truck ? .302 : .14;
   const belt = truck ? 1.187 : .974;
   const ink = new THREE.MeshStandardMaterial({color:0x131921,flatShading:true});
+  const reverseLamp=new THREE.MeshBasicMaterial();
+  const brightRed=new THREE.Color(0xff3220);
   const lens = new THREE.MeshBasicMaterial({color:0xec3034});
   const lamp = new THREE.MeshBasicMaterial({color:0xe0edfa});
   type Point = [number,number,number];
@@ -118,7 +120,7 @@ function createUte(id: CarId, shape: Shape, colorId?: CarColorId): CarRig {
     if(truck){
       face(ink,p(.722,1.75,-.019),p(.722,1.75,.096),p(.821,belt,.111),p(.821,belt,-.008));
       for(const axle of [frontAxle,axleZ]){
-        const liner=add(new THREE.CircleGeometry(arch+.014,10,0,Math.PI),ink,"wheel_liner",s*.619,axleY,axle);
+        const liner=add(new THREE.CircleGeometry(arch+.014,8,0,Math.PI),ink,"wheel_liner",s*.619,axleY,axle);
         liner.rotation.y=s*Math.PI/2;
       }
       add(box(.173,.074,1.85),ink,'side_step',s*.932,.312,.03);
@@ -204,7 +206,7 @@ function createUte(id: CarId, shape: Shape, colorId?: CarColorId): CarRig {
     const top=rail-.047, low=truck?.612:.48;
     wrap(tail,rear(.633,top),rear(.839,top),rear(.832,low),rear(.651,low));
     wrap(lens,rear(.652,top-.02,-.005),rear(.827,top-.02,-.005),rear(.811,low+.031,-.005),rear(.665,low+.031,-.005));
-    wrap(white,rear(.661,low+.187,-.009),rear(.821,low+.187,-.009),rear(.817,low+.104,-.009),rear(.664,low+.104,-.009));
+    wrap(truck?reverseLamp:white,rear(.661,low+.187,-.009),rear(.821,low+.187,-.009),rear(.817,low+.104,-.009),rear(.664,low+.104,-.009));
     wrap(ink,rear(0,top-.045),rear(.158,top-.045),rear(.151,top-.112),rear(0,top-.112));
     wrap(truck?alloy:dark,rear(0,low-.016),rear(.8,low-.016),rear(.768,sill+.107),rear(0,sill+.107));
     wrap(ink,rear(0,low-.03,-.007),rear(.226,low-.03,-.007),rear(.225,low-.194,-.007),rear(0,low-.194,-.007));
@@ -237,7 +239,7 @@ function createUte(id: CarId, shape: Shape, colorId?: CarColorId): CarRig {
     pivot.position.set(side * width * 0.44, axleY, z);
     root.add(pivot);
     add(new THREE.CylinderGeometry(wheelRadius, wheelRadius, truck ? .285 : .18, 12), truck ? ink : dark, `tire_${key}`, 0, 0, 0, pivot).rotation.z = Math.PI / 2;
-    const rim=add(new THREE.RingGeometry(wheelRadius*.54,wheelRadius*.64,12),alloy,'rim',side*(truck?.145:.092),0,0,pivot);
+    const rim=add(new THREE.RingGeometry(wheelRadius*.54,wheelRadius*.64,truck?10:12),alloy,'rim',side*(truck?.145:.092),0,0,pivot);
     rim.rotation.y=side*Math.PI/2;
     const spokes=truck?6:5;
     for(let i=0;i<spokes;i++){
@@ -256,8 +258,42 @@ function createUte(id: CarId, shape: Shape, colorId?: CarColorId): CarRig {
   const blobShadow = add(new THREE.CircleGeometry(1, 20), new THREE.MeshBasicMaterial({ color: 0x1c2526, transparent: true, opacity: 0.23, depthWrite: false }), "blob_shadow", 0, 0.012, setback / 2);
   blobShadow.scale.set(width * 0.53, (length - setback) * 0.52, 1);
   blobShadow.rotation.x = -Math.PI / 2;
-  if (truck) root.scale.setScalar(1.13);
-  return { root, bodyMeshes, wheels, antennaPivot, blobShadow, triangleCount };
+  let effects: CarRig["effects"];
+  if (truck) {
+    root.scale.setScalar(1.13);
+    const filler=new THREE.Group();
+    filler.name="fizz_filler";
+    filler.position.set(.699,rail+.026,2.163);
+    root.add(filler);
+    const hinge=new THREE.Group();
+    hinge.name="fizz_hinge";
+    hinge.position.set(0,.012,-.193);
+    filler.add(hinge);
+    const mouth=add(new THREE.CircleGeometry(.202,10),ink,"intake",0,0,0,filler);
+    mouth.rotation.x=-Math.PI/2;
+    const lip=add(new THREE.RingGeometry(.152,.218,10),alloy,"filler_rim",0,.004,0,filler);
+    lip.rotation.x=-Math.PI/2;
+    const lidMat=new THREE.MeshStandardMaterial({color:0xffbb12,flatShading:true,side:THREE.DoubleSide});
+    add(new THREE.CircleGeometry(.19,10),lidMat,"fizz_cap",0,.014,.193,hinge).rotation.x=-Math.PI/2;
+    const bolt:Point[]=[[.015,.03,.045],[-.087,.03,.212],[.061,.03,.177],[-.015,.03,.337]];
+    const icon=new THREE.BufferGeometry().setFromPoints([0,1,2,1,3,2].map(i=>new THREE.Vector3(...bolt[i])));
+    icon.computeVertexNormals();
+    add(icon,ink,"bolt",0,0,0,hinge);
+    effects={
+      filler,
+      setCap(open){ hinge.rotation.x=-1.93*THREE.MathUtils.clamp(open,0,1); },
+      lights(brake,reverse,drift,time){
+        const pulse=drift ? .5-.5*Math.cos(time*11) : 0;
+        const power=brake ? 1 : pulse;
+        lens.color.setHex(0x791928).lerp(brightRed,power);
+        tail.emissive.setRGB(.67*power,.007*power,0);
+        reverseLamp.color.setHex(reverse?0xffffff:0x626b76);
+      }
+    };
+    effects.lights(false,false,false,0);
+  }
+  return { root, bodyMeshes, wheels, antennaPivot, blobShadow, triangleCount, effects };
+
 }
 
 export const createHilux = (colorId?: CarColorId) => createUte("hilux_2020", "hilux", colorId);
