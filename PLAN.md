@@ -62,7 +62,7 @@ Because each workstream owns strictly separate folders, all 4 subagents can deve
 ## 4. Integration Milestones
 
 ### M0 — Shared Foundation *(Complete in this commit)*
-- [x] Private GitHub repo created (`flipsticks/dong-boys-racing`) and collaborators invited (`davidthebon`, `joelnicholas-rgb`).
+- [x] GitHub repo created (`flipsticks/dong-boys-racing`, now **public**) and collaborators invited (`davidthebon`, `joelnicholas-rgb`).
 - [x] Visual reference & `STYLE_GUIDE.md` locked.
 - [x] Belvoir Park / Sumsion Gardens (`VVPQ+5H`) OSM geometry extracted to `docs/map-data/belvoir-park-osm.json`.
 - [x] Verified CC0 music, engine loops, and 100 SFX downloaded to `assets/audio/`.
@@ -102,4 +102,4 @@ Merge into `main` in this order:
 1. Each supervisor pulls `main`, creates their branch (`git checkout -b feat/models`, etc.), and hands the matching `docs/agents/0*.md` file to their subagent.
 2. Subagents run locally, verify visually in a browser (via their standalone viewer HTML), and commit small focused milestones.
 3. Supervisors review visually (screenshot or live dev server), merge PRs into `main` in M2 order, and resolve any shared-contract tweaks quickly.
-4. Keep the repository **private**, ignore `node_modules/` / `dist/` / `src-tauri/target/`, and use `flipsticks`' noreply author config when committing from automated setups.
+4. The repository is **public** — never commit secrets/credentials, keep ignoring `node_modules/` / `dist/` / `src-tauri/target/`, and use `flipsticks`' noreply author config when committing from automated setups.
