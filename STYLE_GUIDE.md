@@ -55,9 +55,11 @@ This document is the single visual reference for `agent-models`, `agent-map`, an
 | Vehicle | Variant | Body Hex | Accent Hex |
 |---|---|---|---|
 | Mazda MX-5 (ND) | **Soul Red** (default) | `#C92A2A` | `#FF5A26` |
-| Mazda MX-5 (ND) | Racing Blue (optional) | `#2563EB` | `#60A5FA` |
-| Subaru XV | **Sunshine Orange** (default) | `#EA580C` | `#FDBA74` |
-| Subaru XV | Sunburst Yellow (optional) | `#EAB308` | `#FEF08A` |
+| Mazda MX-5 (ND) | Dark Green (optional) | `#174B3A` | `#D9B85F` |
+| Subaru XV | **Sunshine Yellow** (default) | `#EAB308` | `#FEF08A` |
+| Subaru XV | Sunshine Orange (optional) | `#EA580C` | `#FDBA74` |
+| Holden Commodore (2006 VE) | **Blue** (default) | `#2859A6` | `#76B5EC` |
+| Holden Commodore (2006 VE) | Purple (optional) | `#673A8A` | `#C5A2E4` |
 | Shared Trim | Matte Charcoal | `#2E3238` | Tires, cladding, grilles, roll hoops |
 | Shared Glass | Tinted Slate | `#4A5D70` | Windshield, windows (`roughness: 0.25`) |
 | Shared Rim | Alloy Silver | `#C8D0D8` | Simple low-poly spokes |
