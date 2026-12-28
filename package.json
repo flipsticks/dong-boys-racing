@@ -1,0 +1,17 @@
+{
+  "name": "dong-boys-racing",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "client"
+  ],
+  "scripts": {
+    "dev:map": "npm --workspace @dbr/client run dev -- --open /map-viewer.html",
+    "dev:models": "npm --workspace @dbr/client run dev -- --open /models-viewer.html",
+    "dev:client": "npm --workspace @dbr/client run dev",
+    "build:client": "npm --workspace @dbr/client run build",
+    "typecheck": "npm --workspace @dbr/shared run typecheck && npm --workspace @dbr/client run typecheck"
+  }
+}
