@@ -71,6 +71,12 @@ export interface MapBuildOptions {
   propProvider?: PropProvider;
   /** Whether to show the subtle checkered start/finish strip on the ground. Defaults to true. */
   showRaceLine?: boolean;
+  /**
+   * Optional radius (m) around the racing loop centerline to clear all park props
+   * (bushes, trees, tufts, flowers, stumps, etc.) and sink overlapping concrete paths
+   * so an external RC track ribbon sits cleanly with zero poke-throughs.
+   */
+  clearTrackCorridorRadius?: number;
 }
 
 export interface SpatialQuery {

@@ -26,20 +26,20 @@ import { createBelvoirPlayableWorld } from "./belvoirWorld";
 
 const RC_CAR_SCALE = 0.25;
 
-/** RC-proportioned physics for 0.25x cars racing on 1:1 meter Belvoir Park (~26-32s laps). */
+/** Fast brushless RC physics for 0.25x cars on 1:1 Belvoir Park (~50 km/h real RC, ~30-35s laps). */
 const RC_PHYSICS_PARAMS: Partial<PhysicsParams> = {
   entityScale: RC_CAR_SCALE,
   carRadius: 0.38,
-  baseTopSpeed: 16.5,
-  baseAcceleration: 13.5,
-  brakeDeceleration: 24,
-  maxReverseSpeed: 6.5,
-  coastDeceleration: 5.5,
-  baseSteerRate: 2.65,
-  lateralGrip: 11.0,
-  hopImpulse: 1.9,
+  baseTopSpeed: 14.0,
+  baseAcceleration: 11.8,
+  brakeDeceleration: 21.0,
+  maxReverseSpeed: 5.8,
+  coastDeceleration: 4.8,
+  baseSteerRate: 2.55,
+  lateralGrip: 10.5,
+  hopImpulse: 1.85,
   gravity: 16.5,
-  hudKmhScale: 5.4,
+  hudKmhScale: 3.6,
 };
 
 function buildModelById(carId: BuiltInCarId, colorId?: CarColorId): CarRig {
@@ -156,6 +156,38 @@ function bootBelvoirGame(): void {
   }
   syncCarRigs();
   chaseCam.reset(sim.player);
+
+  // Expose lightweight track inspection helper & optional ?wp=<idx> URL parameter for visual lap QA
+  const jumpToWaypoint = (wpIdx: number) => {
+    const wps = sim.world.track.waypoints;
+    const n = wps.length;
+    const i = ((wpIdx % n) + n) % n;
+    const curr = wps[i];
+    const next = wps[(i + 1) % n];
+    const yaw = Math.atan2(-(next.x - curr.x), -(next.z - curr.z));
+    const p = sim.player;
+    p.x = curr.x;
+    p.y = sim.world.getHeightAt(curr.x, curr.z);
+    p.z = curr.z;
+    p.yaw = yaw;
+    p.prevX = p.x;
+    p.prevY = p.y;
+    p.prevZ = p.z;
+    p.prevYaw = yaw;
+    p.vx = 0;
+    p.vy = 0;
+    p.vz = 0;
+    sim.countdownSec = 0;
+    sim.countdownStage = 0;
+    sim.aiEnabled = false;
+    chaseCam.reset(p);
+  };
+  (window as unknown as Record<string, unknown>).__dbrInspect = { sim, jumpToWaypoint };
+
+  const wpParam = new URLSearchParams(window.location.search).get("wp");
+  if (wpParam !== null && Number.isFinite(Number(wpParam))) {
+    jumpToWaypoint(Math.floor(Number(wpParam)));
+  }
 
   // 4. 7-Car Model Selector dropdown
   const modelSelect = document.getElementById("belvoir-car-model") as HTMLSelectElement | null;

@@ -78,17 +78,25 @@ function createWitchHatConeTemplate(): {
   return { baseGeo, coneGeo, bandGeo };
 }
 
+const CLEAR_CORRIDOR_RADIUS = 4.2;
+const ROAD_LIFT = 0.085;
+
 /**
  * Builds the real Belvoir Park Playground 3D scene for 0.25x RC car racing:
+ *  - Clears all non-track props (bushes, tufts, flowers, stumps, rocks, trees) within 4.2m
+ *  - Sinks overlapping concrete footpaths underneath so ZERO white streaks poke through
  *  - Smooth packed/paved track strip inside the witch's hats (100% fast/normal speed)
  *  - Low 3D red-and-white racing kerbs hugging both edges of the road
  *  - RC-scaled orange witch's hats outside the kerbs
- *  - RC-scaled checkered Start/Finish gantry & tight RC starting grid
+ *  - RC-scaled checkered Start/Finish gantry & full-width checkered line + tight RC grid
  *  - RC-scaled floating Aussie Esky '?' item crates
  *  - Outside the witch's hats returns grass/park surface so off-track triggers the mild delayed slowdown
  */
 export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
-  const builtMap = buildBelvoirParkMap({ showRaceLine: true });
+  const builtMap = buildBelvoirParkMap({
+    showRaceLine: false,
+    clearTrackCorridorRadius: CLEAR_CORRIDOR_RADIUS,
+  });
   const baseTrack = builtMap.track;
   const n = baseTrack.waypoints.length;
 
@@ -129,7 +137,7 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
       const latOffset = side * 0.68;
       const sx = cp0.center.x - fwd.x * backDist + right.x * latOffset;
       const sz = cp0.center.z - fwd.z * backDist + right.z * latOffset;
-      const sy = builtMap.getGroundHeightAt(sx, sz) + 0.055;
+      const sy = builtMap.getGroundHeightAt(sx, sz) + ROAD_LIFT;
       startSlots.push({
         slotIndex: slot,
         position: { x: Number(sx.toFixed(3)), y: Number(sy.toFixed(3)), z: Number(sz.toFixed(3)) },
@@ -149,7 +157,7 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
       const offset = (c - (cols - 1) / 2) * 1.15;
       const px = curr.x + norm.rx * offset;
       const pz = curr.z + norm.rz * offset;
-      const py = builtMap.getGroundHeightAt(px, pz) + 0.055;
+      const py = builtMap.getGroundHeightAt(px, pz) + ROAD_LIFT;
       itemPads.push({
         id: `rc_pad_r${rowIdx}_c${c}`,
         position: { x: Number(px.toFixed(3)), y: Number(py.toFixed(3)), z: Number(pz.toFixed(3)) },
@@ -158,11 +166,20 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
     }
   });
 
+  // Remove colliders belonging to props cleared inside the 4.2m track corridor
+  const clearedColliders = baseTrack.colliders.filter((c) => {
+    if (c.kind === "circle" && c.id.startsWith("prop_")) {
+      return distanceToTrackCenterline(c.x, c.z, waypoints) >= CLEAR_CORRIDOR_RADIUS;
+    }
+    return true;
+  });
+
   const track: TrackDefinition = {
     ...baseTrack,
     waypoints,
     startSlots: startSlots.length > 0 ? startSlots : baseTrack.startSlots,
     itemPads,
+    colliders: clearedColliders,
   };
 
   function getClosestWaypointIndex(x: number, z: number): number {
@@ -227,12 +244,12 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
     },
     getHeightAt(x: number, z: number): number {
       const baseY = builtMap.getGroundHeightAt(x, z);
-      return isInsideWitchHats(x, z) ? baseY + 0.055 : baseY;
+      return isInsideWitchHats(x, z) ? baseY + ROAD_LIFT : baseY;
     },
     getNearestRespawn(x: number, z: number) {
       const r = builtMap.getNearestRespawn(x, z);
       return {
-        position: { x: r.x, y: r.y + 0.055, z: r.z },
+        position: { x: r.x, y: r.y + ROAD_LIFT, z: r.z },
         yaw: r.yaw,
       };
     },
@@ -259,7 +276,7 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
         const u = (c / subCols) * 2 - 1; // -1..+1
         const px = curr.x + norm.rx * (RC_TRACK_HALF_WIDTH * u);
         const pz = curr.z + norm.rz * (RC_TRACK_HALF_WIDTH * u);
-        const py = builtMap.getGroundHeightAt(px, pz) + 0.055;
+        const py = builtMap.getGroundHeightAt(px, pz) + ROAD_LIFT;
         roadPositions.push(px, py, pz);
       }
     }
@@ -287,8 +304,8 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
       roughness: 0.9,
       metalness: 0.02,
       polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
+      polygonOffsetFactor: -6,
+      polygonOffsetUnits: -6,
     });
     const roadMesh = new THREE.Mesh(roadGeo, roadMat);
     roadMesh.name = "rc_packed_track_surface";
@@ -297,7 +314,7 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
     disposables.push(roadGeo, roadMat);
   }
 
-  // 2. Crisp White Shoulder Lines + Subtle Center Dashed Line
+  // 2. Crisp White Shoulder Lines hugging inside edge of kerbs
   {
     for (const side of [-1, 1] as const) {
       const pts: THREE.Vector3[] = [];
@@ -307,7 +324,7 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
         const norm = normals[idx];
         const px = curr.x + norm.rx * (RC_TRACK_HALF_WIDTH - 0.14) * side;
         const pz = curr.z + norm.rz * (RC_TRACK_HALF_WIDTH - 0.14) * side;
-        const py = builtMap.getGroundHeightAt(px, pz) + 0.072;
+        const py = builtMap.getGroundHeightAt(px, pz) + ROAD_LIFT + 0.018;
         pts.push(new THREE.Vector3(px, py, pz));
       }
       const geo = new THREE.BufferGeometry().setFromPoints(pts);
@@ -315,26 +332,6 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
       overlayGroup.add(new THREE.Line(geo, mat));
       disposables.push(geo, mat);
     }
-
-    const centerPts: THREE.Vector3[] = [];
-    for (let i = 0; i <= n; i++) {
-      const idx = i % n;
-      const curr = waypoints[idx];
-      const py = builtMap.getGroundHeightAt(curr.x, curr.z) + 0.072;
-      centerPts.push(new THREE.Vector3(curr.x, py, curr.z));
-    }
-    const centerGeo = new THREE.BufferGeometry().setFromPoints(centerPts);
-    const centerMat = new THREE.LineDashedMaterial({
-      color: "#E8E4D4",
-      dashSize: 1.5,
-      gapSize: 1.6,
-      transparent: true,
-      opacity: 0.55,
-    });
-    const centerLine = new THREE.Line(centerGeo, centerMat);
-    centerLine.computeLineDistances();
-    overlayGroup.add(centerLine);
-    disposables.push(centerGeo, centerMat);
   }
 
   // 3. Low 3D Alternating Red-and-White Racing Kerbs hugging both sides of the road (1 draw call!)
@@ -366,22 +363,22 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
         const bxOut = b.x + nb.rx * outerOff;
         const bzOut = b.z + nb.rz * outerOff;
 
-        const ayIn = builtMap.getGroundHeightAt(axIn, azIn) + 0.055;
-        const ayOut = builtMap.getGroundHeightAt(axOut, azOut) + 0.055;
-        const byIn = builtMap.getGroundHeightAt(bxIn, bzIn) + 0.055;
-        const byOut = builtMap.getGroundHeightAt(bxOut, bzOut) + 0.055;
+        const ayIn = builtMap.getGroundHeightAt(axIn, azIn) + ROAD_LIFT;
+        const ayOut = builtMap.getGroundHeightAt(axOut, azOut) + ROAD_LIFT;
+        const byIn = builtMap.getGroundHeightAt(bxIn, bzIn) + ROAD_LIFT;
+        const byOut = builtMap.getGroundHeightAt(bxOut, bzOut) + ROAD_LIFT;
 
         const col = i % 2 === 0 ? redCol : whiteCol;
 
-        // Top sloped kerb face + outer vertical lip (6 vertices per segment)
+        // Top sloped kerb face + outer vertical lip anchored cleanly into terrain
         const v0 = vCursor;
         const verts: Array<[number, number, number]> = [
-          [axIn, ayIn + 0.01, azIn], // 0: A inner low
+          [axIn, ayIn + 0.008, azIn], // 0: A inner low
           [axOut, ayOut + KERB_HEIGHT, azOut], // 1: A outer crest
-          [bxIn, byIn + 0.01, bzIn], // 2: B inner low
+          [bxIn, byIn + 0.008, bzIn], // 2: B inner low
           [bxOut, byOut + KERB_HEIGHT, bzOut], // 3: B outer crest
-          [axOut, ayOut - 0.04, azOut], // 4: A outer base
-          [bxOut, byOut - 0.04, bzOut], // 5: B outer base
+          [axOut, ayOut - 0.14, azOut], // 4: A outer base
+          [bxOut, byOut - 0.14, bzOut], // 5: B outer base
         ];
         for (const [vx, vy, vz] of verts) {
           kerbPositions.push(vx, vy, vz);
@@ -465,11 +462,11 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
     disposables.push(baseGeo, coneGeo, bandGeo, baseMat, coneMat, bandMat);
   }
 
-  // 5. RC-Scaled Checkered Start / Finish Gantry Arch at Checkpoint 0
+  // 5. RC-Scaled Checkered Start / Finish Gantry Arch + Full-Width Checkered Strip at Checkpoint 0
   if (cp0) {
     const archGroup = new THREE.Group();
     const archYaw = Math.atan2(-cp0.forward.x, -cp0.forward.z);
-    archGroup.position.set(cp0.center.x, cp0.center.y + 0.055, cp0.center.z);
+    archGroup.position.set(cp0.center.x, cp0.center.y + ROAD_LIFT, cp0.center.z);
     archGroup.rotation.y = archYaw;
 
     const spanHalf = RC_TRACK_HALF_WIDTH + KERB_WIDTH + 0.15;
@@ -491,7 +488,33 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
 
     archGroup.add(leftPillar, rightPillar, banner);
     overlayGroup.add(archGroup);
-    disposables.push(pillarGeo, pillarMat, bannerTex, bannerGeo, bannerMat);
+
+    // Full-width checkered Start/Finish strip conforming cleanly above the dark tarmac
+    const stripGeo = new THREE.PlaneGeometry(RC_TRACK_HALF_WIDTH * 2 - 0.16, 1.15, 8, 2);
+    stripGeo.rotateX(-Math.PI / 2);
+    stripGeo.rotateY(archYaw);
+    const sp = stripGeo.getAttribute("position") as THREE.BufferAttribute;
+    for (let i = 0; i < sp.count; i++) {
+      const wx = cp0.center.x + sp.getX(i);
+      const wz = cp0.center.z + sp.getZ(i);
+      const wy = builtMap.getGroundHeightAt(wx, wz) + ROAD_LIFT + 0.022;
+      sp.setXYZ(i, wx, wy, wz);
+    }
+    sp.needsUpdate = true;
+    stripGeo.computeVertexNormals();
+    const stripMat = new THREE.MeshStandardMaterial({
+      map: bannerTex,
+      flatShading: true,
+      roughness: 0.86,
+      polygonOffset: true,
+      polygonOffsetFactor: -8,
+      polygonOffsetUnits: -8,
+    });
+    const stripMesh = new THREE.Mesh(stripGeo, stripMat);
+    stripMesh.receiveShadow = true;
+    overlayGroup.add(stripMesh);
+
+    disposables.push(pillarGeo, pillarMat, bannerTex, bannerGeo, bannerMat, stripGeo, stripMat);
   }
 
   // 6. RC-Scaled Floating Spinning Aussie Esky '?' Item Crates

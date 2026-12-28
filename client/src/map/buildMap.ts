@@ -104,18 +104,19 @@ function buildRibbonGeometry(
   colorHex: number,
   worldScale: number,
   heightFn?: (x: number, z: number, s: number, totalLen: number) => number,
-  thickness = 0
+  thickness = 0,
+  sinkUnderTrackFn?: (x: number, z: number) => boolean
 ): THREE.BufferGeometry | null {
   if (pts.length < 2) return null;
   const halfW = width * 0.5;
 
-  // Subdivide long straight segments slightly so ribbons hug mounds cleanly
+  // Subdivide long segments finely so ribbons hug slopes without floating chords
   const dense: Pt2[] = [pts[0]];
   for (let i = 0; i < pts.length - 1; i++) {
     const [ax, az] = pts[i];
     const [bx, bz] = pts[i + 1];
     const dist = Math.hypot(bx - ax, bz - az);
-    const steps = Math.max(1, Math.ceil(dist / 5.5));
+    const steps = Math.max(1, Math.ceil(dist / 2.2));
     for (let s = 1; s <= steps; s++) {
       const t = s / steps;
       dense.push([ax + (bx - ax) * t, az + (bz - az) * t]);
@@ -143,9 +144,19 @@ function buildRibbonGeometry(
     const nz = dx / len;
     const cx = dense[i][0];
     const cz = dense[i][1];
-    const y = heightFn ? heightFn(cx, cz, cumLen[i], totalLen) : sampleBaseTerrainHeight(cx, cz) + lift;
-    leftPts.push([(cx + nx * halfW) * worldScale, y * worldScale, (cz + nz * halfW) * worldScale]);
-    rightPts.push([(cx - nx * halfW) * worldScale, y * worldScale, (cz - nz * halfW) * worldScale]);
+    const lx = cx + nx * halfW;
+    const lz = cz + nz * halfW;
+    const rx = cx - nx * halfW;
+    const rz = cz - nz * halfW;
+
+    let yL = heightFn ? heightFn(lx, lz, cumLen[i], totalLen) : sampleBaseTerrainHeight(lx, lz) + lift;
+    let yR = heightFn ? heightFn(rx, rz, cumLen[i], totalLen) : sampleBaseTerrainHeight(rx, rz) + lift;
+    if (sinkUnderTrackFn) {
+      if (sinkUnderTrackFn(lx, lz)) yL -= 0.14;
+      if (sinkUnderTrackFn(rx, rz)) yR -= 0.14;
+    }
+    leftPts.push([lx * worldScale, yL * worldScale, lz * worldScale]);
+    rightPts.push([rx * worldScale, yR * worldScale, rz * worldScale]);
   }
 
   const pushTri = (a: [number, number, number], b: [number, number, number], c: [number, number, number]) => {
@@ -344,6 +355,31 @@ export function buildBelvoirParkMap(options?: MapBuildOptions): BuiltMap {
   const ws = scale.worldScale;
   const provider: PropProvider = options?.propProvider ?? createDefaultPropProvider();
   const showRaceLine = options?.showRaceLine ?? true;
+  const clearRadius = options?.clearTrackCorridorRadius ?? 0;
+
+  const distToTrackCenterRaw = (rx: number, rz: number): number => {
+    const wps = track.waypoints;
+    const n = wps.length;
+    let minD2 = Infinity;
+    for (let i = 0; i < n; i++) {
+      const a = wps[i];
+      const b = wps[(i + 1) % n];
+      const ax = a.x / ws;
+      const az = a.z / ws;
+      const bx = b.x / ws;
+      const bz = b.z / ws;
+      const abx = bx - ax;
+      const abz = bz - az;
+      const t = Math.max(0, Math.min(1, ((rx - ax) * abx + (rz - az) * abz) / (abx * abx + abz * abz || 1e-6)));
+      const dx = rx - (ax + abx * t);
+      const dz = rz - (az + abz * t);
+      const d2 = dx * dx + dz * dz;
+      if (d2 < minD2) minD2 = d2;
+    }
+    return Math.sqrt(minD2);
+  };
+  const sinkUnderTrackFn =
+    clearRadius > 0 ? (rx: number, rz: number) => distToTrackCenterRaw(rx, rz) <= 3.35 : undefined;
 
   const root = new THREE.Group();
   root.name = "belvoir_park_playground_map";
@@ -503,11 +539,11 @@ export function buildBelvoirParkMap(options?: MapBuildOptions): BuiltMap {
   const walkwayParts: THREE.BufferGeometry[] = [];
   for (const p of WALKWAY_PATHS) {
     const w = getWalkwayBaseWidth(p.highway) * (p.highway === "cycleway" ? Math.max(0.85, scale.trackWidthScale) : 1);
-    const g = buildRibbonGeometry(p.points, w, 0.042, PALETTE.concretePath, ws);
+    const g = buildRibbonGeometry(p.points, w, 0.042, PALETTE.concretePath, ws, undefined, 0, sinkUnderTrackFn);
     if (g) walkwayParts.push(g);
   }
   for (const p of CELEBRATION_GARDEN_PATHS) {
-    const g = buildRibbonGeometry(p.points, 1.9, 0.046, PALETTE.concretePath, ws);
+    const g = buildRibbonGeometry(p.points, 1.9, 0.046, PALETTE.concretePath, ws, undefined, 0, sinkUnderTrackFn);
     if (g) walkwayParts.push(g);
   }
   if (walkwayParts.length > 0) {
@@ -719,19 +755,12 @@ export function buildBelvoirParkMap(options?: MapBuildOptions): BuiltMap {
 
   const noShadowProps = new Set<PropId>(["flower_daisy", "flower_marigold", "grass_tuft", "stepping_stone"]);
   const groundDecorClearSet = new Set<PropId>(["flower_daisy", "flower_marigold", "grass_tuft"]);
-  const isNearTrackCenter = (wx: number, wz: number, margin: number): boolean => {
-    const m2 = margin * margin;
-    for (let i = 0; i < track.waypoints.length; i++) {
-      const w = track.waypoints[i];
-      const dx = wx - w.x;
-      const dz = wz - w.z;
-      if (dx * dx + dz * dz <= m2) return true;
-    }
-    return false;
-  };
 
   for (const p of placedProps) {
-    if (showRaceLine && groundDecorClearSet.has(p.propId) && isNearTrackCenter(p.x * ws, p.z * ws, 3.25 * ws)) {
+    if (clearRadius > 0 && distToTrackCenterRaw(p.x, p.z) < clearRadius) {
+      continue;
+    }
+    if (showRaceLine && groundDecorClearSet.has(p.propId) && distToTrackCenterRaw(p.x, p.z) < 3.25) {
       continue;
     }
     let bucket = buckets.get(p.propId);
