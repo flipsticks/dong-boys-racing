@@ -50,3 +50,12 @@ When you host from the Desktop App, mates on the same Wi-Fi/LAN do **not** need 
 
 - **macOS Gatekeeper (unsigned local builds):** Local `dist:mac` builds set `identity: null` so no Apple Developer certificate is required. On first launch on another Mac, **Right-click → Open** (or Control-click → Open) the app once to bypass Gatekeeper.
 - **Windows Firewall (LAN Co-op hosting):** The first time you click **Host LAN Co-op** on Windows, click **Allow access** for **Private networks** in the Windows Defender Firewall prompt so mates can reach TCP port `3000` on your LAN.
+
+## Automated GitHub Releases
+
+`.github/workflows/release-desktop.yml` automatically builds macOS (`arm64` + `x64` `.dmg`/`.zip`) and Windows (`x64` `.exe`) apps and publishes them to GitHub Releases whenever you do any of the following:
+
+1. **Bump `"version"` in `package.json` or `desktop/package.json` and push to `main`** (e.g., `0.1.0` → `0.2.0` publishes `v0.2.0`).
+2. **Include `[release]` (or start with `release:` / `feat!:`) in a commit message pushed to `main`.**
+3. **Push a version tag** (`git tag v0.2.0 && git push origin v0.2.0`).
+4. **Click "Run workflow"** on the **Release Desktop Apps** workflow in GitHub Actions.

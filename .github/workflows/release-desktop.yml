@@ -1,0 +1,211 @@
+name: Release Desktop Apps
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional release tag (defaults to v<desktop/package.json version>)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-desktop-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check Release Trigger
+    runs-on: ubuntu-latest
+    outputs:
+      should_release: ${{ steps.eval.outputs.should_release }}
+      tag: ${{ steps.eval.outputs.tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Evaluate release trigger & tag
+        id: eval
+        shell: bash
+        run: |
+          set -euo pipefail
+          PKG_VER=$(node -p "require('./desktop/package.json').version")
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          COMMIT_MSG=$(git log -1 --pretty=%B)
+          SHOULD_RELEASE="false"
+          TAG=""
+
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            SHOULD_RELEASE="true"
+            INPUT_TAG="${{ github.event.inputs.tag }}"
+            TAG="${INPUT_TAG:-v${PKG_VER}}"
+          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            SHOULD_RELEASE="true"
+            TAG="${GITHUB_REF_NAME}"
+          elif [[ "${{ github.ref }}" == "refs/heads/main" ]]; then
+            # Trigger automatically on main after major updates:
+            # 1) Version bumped in package.json or desktop/package.json
+            # 2) Commit message includes [release], starts with "release:", or uses breaking "feat!:"
+            PREV_ROOT_VER=""
+            PREV_DESK_VER=""
+            if git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+              PREV_ROOT_VER=$(git show HEAD~1:package.json 2>/dev/null | node -e "const d=require('fs').readFileSync(0,'utf8'); try{console.log(JSON.parse(d).version||'')}catch{}" || true)
+              PREV_DESK_VER=$(git show HEAD~1:desktop/package.json 2>/dev/null | node -e "const d=require('fs').readFileSync(0,'utf8'); try{console.log(JSON.parse(d).version||'')}catch{}" || true)
+            fi
+            CUR_ROOT_VER=$(node -p "require('./package.json').version")
+
+            if [[ -n "$PREV_DESK_VER" && "$PKG_VER" != "$PREV_DESK_VER" ]] || [[ -n "$PREV_ROOT_VER" && "$CUR_ROOT_VER" != "$PREV_ROOT_VER" ]]; then
+              echo "Detected version bump (${PREV_DESK_VER} -> ${PKG_VER} / ${PREV_ROOT_VER} -> ${CUR_ROOT_VER})"
+              SHOULD_RELEASE="true"
+              TAG="v${PKG_VER}"
+            elif echo "$COMMIT_MSG" | grep -Eqi '(\[release\]|^release:|^feat!:)'; then
+              echo "Detected explicit release commit marker"
+              SHOULD_RELEASE="true"
+              TAG="v${PKG_VER}"
+              if git ls-remote --tags origin "refs/tags/${TAG}" | grep -q "${TAG}"; then
+                TAG="v${PKG_VER}-${SHORT_SHA}"
+              fi
+            fi
+          fi
+
+          echo "should_release=${SHOULD_RELEASE}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Decision: should_release=${SHOULD_RELEASE}, tag=${TAG}"
+
+  build-mac:
+    name: Build macOS (.dmg & .zip)
+    needs: check
+    if: needs.check.outputs.should_release == 'true'
+    runs-on: macos-14
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: Typecheck & build client + server bundles
+        run: |
+          npm run typecheck
+          npm run build
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm install
+
+      - name: Package macOS arm64 & x64 apps
+        working-directory: desktop
+        run: npx electron-builder --mac dmg zip --arm64 --x64
+
+      - name: Upload macOS release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-mac
+          path: |
+            desktop/dist/*.dmg
+            desktop/dist/*.zip
+          if-no-files-found: error
+
+  build-win:
+    name: Build Windows (.exe)
+    needs: check
+    if: needs.check.outputs.should_release == 'true'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: Build client + server bundles
+        run: npm run build
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm install
+
+      - name: Package Windows x64 portable & installer
+        working-directory: desktop
+        run: npx electron-builder --win portable nsis --x64
+
+      - name: Upload Windows release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-win
+          path: |
+            desktop/dist/*.exe
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [check, build-mac, build-win]
+    if: needs.check.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      RELEASE_TAG: ${{ needs.check.outputs.tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download macOS artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-mac
+          path: release-assets
+
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-win
+          path: release-assets
+
+      - name: List release assets
+        run: ls -lh release-assets
+
+      - name: Create or update GitHub Release
+        run: |
+          set -euo pipefail
+          NOTES=$(cat <<'EOF'
+          ## Dong Boys Racing — Desktop Client + Built-In LAN Server
+
+          Includes **Solo Grand Prix**, **Park Explorer**, **Host LAN Race** (embedded authoritative server + Wi-Fi/QR invite), and **Join LAN Race** across **Belvoir Park Playground** and **Wodonga CBD Street Circuit**.
+
+          ### Install Notes
+          - **macOS (Apple Silicon `arm64` / Intel `x64`):** Open the `.dmg` (or unzip the `.zip`) and drag **Dong Boys Racing.app** to Applications. Because builds are unsigned, on first launch **Right-click → Open** (or run `xattr -cr "/Applications/Dong Boys Racing.app"`).
+          - **Windows (`x64`):** Run the portable `.exe` or installer. Allow Private Network firewall access on port `3000` if hosting a LAN game.
+          - **Zero-install browser mates:** Friends on the same Wi-Fi or Tailscale network can also join straight in Chrome/Safari using the host's invite link (`http://<host-ip>:3000`).
+          EOF
+          )
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" release-assets/* --clobber
+          else
+            gh release create "$RELEASE_TAG" release-assets/* \
+              --title "Dong Boys Racing ${RELEASE_TAG}" \
+              --notes "$NOTES" \
+              --generate-notes \
+              --target "${GITHUB_SHA}"
+          fi
