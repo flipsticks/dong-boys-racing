@@ -105,19 +105,21 @@ const CBD_SPLINE_CONTROL: Pt2[] = [
   [-24.0, -187.5],
   [42.0, -151.0],
   [97.0, -121.0],
-  // Sweep around Elgin/Hovell Palm Roundabout (center 112.5, -109, radius ~13.5m)
-  [114.0, -122.0],
-  [125.5, -109.0],
-  [116.5, -96.5],
-  // Hovell Street Southbound (east carriageway lane)
+  // Sweep around Elgin/Hovell Palm Roundabout (center 112.5, -109, inner 9.2m, outer 17.5m)
+  [117.5, -123.5],
+  [127.0, -115.5],
+  [127.5, -109.0],
+  [126.5, -102.0],
+  [117.5, -95.0],
+  // Hovell Street Southbound (centered cleanly on carriageway past Council, The Cube, and Hyphen)
   [95.0, -76.0],
   [54.0, 2.0],
-  [12.0, 84.0],
-  [-24.0, 158.0],
+  [8.5, 84.0],
+  [-26.0, 158.0],
   [-42.0, 212.0],
-  // Clockwise around Lawrence Street Roundabout (center -67.4, 246.3, radius ~30.5m)
-  [-38.0, 238.0],
-  [-39.5, 261.0],
+  // Clockwise around Lawrence Street Roundabout (center -67.4, 246.3, radius ~28m — clear of outer shopfronts)
+  [-40.5, 238.0],
+  [-42.0, 260.0],
   [-56.0, 275.0],
   [-80.0, 274.5],
   [-96.0, 258.0],
@@ -223,7 +225,7 @@ export function createWodongaCbdTrackData(scaleOverrides?: Partial<ScaleOverride
       kind: "circle",
       x: rab.cx * ws,
       z: rab.cz * ws,
-      radius: (rab.innerRadius - 0.5) * ws,
+      radius: (rab.innerRadius - 1.5) * ws,
       height: 2.0 * ws,
       tag: "boulder",
     });

@@ -25,6 +25,9 @@ import {
   type GameplayCarRig,
 } from "../gameplay/view";
 import { createBelvoirPlayableWorld } from "./belvoirWorld";
+import { createWodongaCbdPlayableWorld } from "./wodongaCbdWorld";
+
+type PlayableMapId = "belvoir" | "wodonga-cbd";
 
 const RC_CAR_SCALE = 0.25;
 
@@ -89,14 +92,27 @@ function bootBelvoirGame(): void {
   renderer.toneMappingExposure = 1.05;
   mountEl.appendChild(renderer.domElement);
 
+  const searchParams = new URLSearchParams(window.location.search);
+  const rawMapParam = (searchParams.get("map") ?? "belvoir").toLowerCase();
+  const activeMapId: PlayableMapId =
+    rawMapParam === "wodonga-cbd" || rawMapParam === "cbd" ? "wodonga-cbd" : "belvoir";
+  const isWodongaCbd = activeMapId === "wodonga-cbd";
+
   const scene = new THREE.Scene();
   scene.background = new THREE.Color("#CBE4F6");
-  scene.fog = new THREE.Fog("#D8E7C8", 120, 320);
+  scene.fog = isWodongaCbd
+    ? new THREE.Fog("#D8E7F2", 180, 520)
+    : new THREE.Fog("#D8E7C8", 120, 320);
 
   // Tight near plane (0.05m) so low RC chase camera never clips kerbs or road surface
-  const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.05, 450);
+  const camera = new THREE.PerspectiveCamera(
+    62,
+    window.innerWidth / window.innerHeight,
+    0.05,
+    isWodongaCbd ? 650 : 450
+  );
 
-  const hemiLight = new THREE.HemisphereLight("#EBF5FF", "#8FA85A", 0.95);
+  const hemiLight = new THREE.HemisphereLight("#EBF5FF", isWodongaCbd ? "#8895A3" : "#8FA85A", 0.95);
   scene.add(hemiLight);
 
   const keyLight = new THREE.DirectionalLight("#FFF7E0", 1.35);
@@ -115,8 +131,8 @@ function bootBelvoirGame(): void {
   scene.add(keyLight);
   scene.add(keyLight.target);
 
-  // 1. Real Belvoir Park World + Packed RC Track Strip, Kerbs & Witch's Hats
-  const belvoir = createBelvoirPlayableWorld();
+  // 1. Active Playable Circuit World (Belvoir Park Playground or Wodonga CBD Street Circuit)
+  const belvoir = isWodongaCbd ? createWodongaCbdPlayableWorld() : createBelvoirPlayableWorld();
   scene.add(belvoir.builtMap.root);
   scene.add(belvoir.overlayGroup);
 
@@ -202,7 +218,6 @@ function bootBelvoirGame(): void {
   };
   (window as unknown as Record<string, unknown>).__dbrInspect = { sim, jumpToWaypoint };
 
-  const searchParams = new URLSearchParams(window.location.search);
   const carParam = searchParams.get("car");
   if (carParam && CAR_CATALOG.some((c) => c.id === carParam)) {
     playerCarId = carParam as BuiltInCarId;
@@ -213,14 +228,24 @@ function bootBelvoirGame(): void {
     jumpToWaypoint(Math.floor(Number(wpParam)));
   }
 
-  // Playground Explorer quick-jump spots (Boardwalk/Slides, Log Tower, Toddler Fort, Creek Bridge, South Climber)
-  const PLAYGROUND_SPOTS: ReadonlyArray<{ label: string; x: number; z: number; aimX: number; aimZ: number }> = [
-    { label: "STAGE 1 MAIN BOARDWALK & SLIDES", x: -11.9, z: -15.7, aimX: -19.74, aimZ: -12.21 },
-    { label: "STAGE 1 LOG TOWER STAIRS & SLIDE", x: -10.5, z: -3.7, aimX: -15.2, aimZ: -5.6 },
-    { label: "STAGE 1 TODDLER RAMP & YELLOW SLIDE", x: -6.1, z: 6.2, aimX: -6.1, aimZ: 10.0 },
-    { label: "WOODEN CREEK BRIDGE → STAGE 2", x: -33.2, z: 14.2, aimX: -43.0, aimZ: 11.8 },
-    { label: "SOUTH CLIMBER RAMP & LIBERTY SWING", x: -29.0, z: 39.2, aimX: -29.0, aimZ: 35.3 },
-  ];
+  // Explorer quick-jump spots (Belvoir Park Playground ramps/slides OR Wodonga CBD landmarks)
+  const PLAYGROUND_SPOTS: ReadonlyArray<{ label: string; x: number; z: number; aimX: number; aimZ: number }> = isWodongaCbd
+    ? [
+        { label: "HIGH ST START & WATER TOWER", x: -83.2, z: 162.0, aimX: -83.8, aimZ: 70.0 },
+        { label: "ELGIN BLVD & MANN CENTRAL", x: -58.0, z: -206.0, aimX: 42.0, aimZ: -151.0 },
+        { label: "ELGIN / HOVELL PALM ROUNDABOUT", x: 97.0, z: -121.0, aimX: 127.0, aimZ: -109.0 },
+        { label: "HOVELL ST • THE CUBE & HYPHEN", x: 31.8, z: 43.2, aimX: 8.5, aimZ: 84.0 },
+        { label: "LAWRENCE STREET ROUNDABOUT", x: -42.0, z: 214.0, aimX: -42.0, aimZ: 260.0 },
+      ]
+    : [
+        { label: "STAGE 1 MAIN BOARDWALK & SLIDES", x: -11.9, z: -15.7, aimX: -19.74, aimZ: -12.21 },
+        { label: "STAGE 1 LOG TOWER STAIRS & SLIDE", x: -10.5, z: -3.7, aimX: -15.2, aimZ: -5.6 },
+        { label: "STAGE 1 TODDLER RAMP & YELLOW SLIDE", x: -6.1, z: 6.2, aimX: -6.1, aimZ: 10.0 },
+        { label: "WOODEN CREEK BRIDGE → STAGE 2", x: -33.2, z: 14.2, aimX: -43.0, aimZ: 11.8 },
+        { label: "SOUTH CLIMBER RAMP & LIBERTY SWING", x: -29.0, z: 39.2, aimX: -29.0, aimZ: 35.3 },
+      ];
+  const explorerIdleLabel = isWodongaCbd ? "🏛️ CBD Spots" : "🛝 Playground";
+  const explorerSpotPrefix = isWodongaCbd ? "🏛️ CBD" : "🛝 Spot";
   let playgroundSpotIdx = -1;
 
   function jumpToPlaygroundSpot(idx: number): void {
@@ -248,10 +273,15 @@ function bootBelvoirGame(): void {
     if (cdEl) cdEl.classList.remove("show");
     sim.aiEnabled = false;
     chaseCam.reset(p);
-    hud.showBanner(`PLAYGROUND FREE-ROAM: ${spot.label}`, "#34D399", 2.4);
+    hud.showBanner(
+      `${isWodongaCbd ? "CBD FREE-ROAM" : "PLAYGROUND FREE-ROAM"}: ${spot.label}`,
+      "#34D399",
+      2.4
+    );
   }
 
   const pgBtn = document.getElementById("btn-playground-mode") as HTMLButtonElement | null;
+  if (pgBtn) pgBtn.textContent = explorerIdleLabel;
   function cyclePlaygroundExplorer(): void {
     audio.unlock();
     audio.playUiClick();
@@ -263,11 +293,15 @@ function bootBelvoirGame(): void {
       skidmarks.clear();
       syncCarRigs();
       chaseCam.reset(sim.player);
-      if (pgBtn) pgBtn.textContent = "🛝 Playground";
-      hud.showBanner("BACK TO BELVOIR PARK RACE GRID", "#F59E0B", 1.8);
+      if (pgBtn) pgBtn.textContent = explorerIdleLabel;
+      hud.showBanner(
+        isWodongaCbd ? "BACK TO WODONGA CBD RACE GRID" : "BACK TO BELVOIR PARK RACE GRID",
+        "#F59E0B",
+        1.8
+      );
     } else {
       jumpToPlaygroundSpot(playgroundSpotIdx);
-      if (pgBtn) pgBtn.textContent = `🛝 Spot ${playgroundSpotIdx + 1}/${PLAYGROUND_SPOTS.length}`;
+      if (pgBtn) pgBtn.textContent = `${explorerSpotPrefix} ${playgroundSpotIdx + 1}/${PLAYGROUND_SPOTS.length}`;
     }
     pgBtn?.blur();
   }
@@ -315,7 +349,21 @@ function bootBelvoirGame(): void {
     }
   }
 
-  // 4. 7-Car Model Selector dropdown
+  // 4. Circuit Map & 7-Car Model Selector dropdowns
+  const trackSelect = document.getElementById("belvoir-track-select") as HTMLSelectElement | null;
+  if (trackSelect) {
+    trackSelect.value = activeMapId;
+    trackSelect.addEventListener("change", () => {
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.set("map", trackSelect.value);
+      nextUrl.searchParams.set("car", playerCarId);
+      nextUrl.searchParams.delete("mode");
+      nextUrl.searchParams.delete("spot");
+      nextUrl.searchParams.delete("wp");
+      window.location.href = nextUrl.toString();
+    });
+  }
+
   const modelSelect = document.getElementById("belvoir-car-model") as HTMLSelectElement | null;
   if (modelSelect) {
     modelSelect.innerHTML = "";
@@ -365,7 +413,7 @@ function bootBelvoirGame(): void {
     const spotArg = Number(searchParams.get("spot") ?? "0");
     playgroundSpotIdx = Number.isFinite(spotArg) ? Math.max(0, Math.min(PLAYGROUND_SPOTS.length - 1, Math.floor(spotArg))) : 0;
     jumpToPlaygroundSpot(playgroundSpotIdx);
-    if (pgBtn) pgBtn.textContent = `🛝 Spot ${playgroundSpotIdx + 1}/${PLAYGROUND_SPOTS.length}`;
+    if (pgBtn) pgBtn.textContent = `${explorerSpotPrefix} ${playgroundSpotIdx + 1}/${PLAYGROUND_SPOTS.length}`;
   }
 
   // 6. Keyboard Controls
@@ -654,7 +702,15 @@ function bootBelvoirGame(): void {
     }
   }
 
-  hud.showBanner("BELVOIR PARK RC • STAY INSIDE THE WITCH'S HATS!", "#F59E0B", 2.8);
+  if (searchParams.get("mode") !== "playground") {
+    hud.showBanner(
+      isWodongaCbd
+        ? "WODONGA CBD STREET CIRCUIT • HIGH ST → ELGIN → HOVELL"
+        : "BELVOIR PARK RC • STAY INSIDE THE WITCH'S HATS!",
+      "#F59E0B",
+      2.8
+    );
+  }
   requestAnimationFrame(frame);
 }
 
