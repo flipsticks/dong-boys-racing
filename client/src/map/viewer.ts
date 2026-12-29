@@ -5,10 +5,11 @@
 
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { buildBelvoirParkMap } from "./index";
+import { buildBelvoirParkMap, buildWodongaCbdMap } from "./index";
 import type { BuiltMap } from "./types";
 
 type CameraMode = "orbit" | "topdown" | "flyover" | "lap";
+type MapId = "wodonga-cbd" | "belvoir-park";
 
 interface ZonePreset {
   pos: [number, number, number];
@@ -16,10 +17,18 @@ interface ZonePreset {
 }
 
 const ZONE_PRESETS: Record<string, ZonePreset> = {
-  stage2: { pos: [-112, 24, 2], target: [-86, 2.5, -20] }, // Monolith tower, dual slides, swirling carousel, Ninja Warrior course, Outdoor Gym
-  creek: { pos: [-72, 22, 28], target: [-52, 1.5, -6] }, // Wooden creek bridge, Spider-Web dome, spinny dish, twin flying foxes, dry rocky creek
-  stage1: { pos: [12, 22, 20], target: [-10, 1.8, -4] }, // Planked boardwalks, cream/sage forts, 5 mint leaf canopies, 3 shade sails, internal fences, mosaic plaza
-  south: { pos: [-8, 22, 66], target: [-32, 1.5, 38] }, // Fenced Liberty Swing compound, multi-bay climbing frame, tilted donut spinner, seesaw spinner, swings
+  // Wodonga CBD Circuit presets
+  watertower: { pos: [-112, 34, 286], target: [-64, 6, 222] },
+  high_south: { pos: [-96, 22, 165], target: [-74, 3, 75] },
+  high_north: { pos: [-102, 24, -45], target: [-78, 4, -145] },
+  elgin: { pos: [-40, 26, -150], target: [28, 4, -165] },
+  palm_rab: { pos: [145, 28, -72], target: [108, 3, -110] },
+  hovell_civic: { pos: [-44, 30, 128], target: [24, 5, 138] },
+  // Belvoir Park Playground presets
+  stage2: { pos: [-112, 24, 2], target: [-86, 2.5, -20] },
+  creek: { pos: [-72, 22, 28], target: [-52, 1.5, -6] },
+  stage1: { pos: [12, 22, 20], target: [-10, 1.8, -4] },
+  south: { pos: [-8, 22, 66], target: [-32, 1.5, 38] },
   garden: { pos: [38, 22, -46], target: [18.6, 0.5, -71] },
   carpark: { pos: [92, 28, -8], target: [62, 1.0, -24] },
 };
@@ -68,6 +77,7 @@ sun.shadow.bias = -0.0005;
 scene.add(sun);
 
 // State
+let activeMap: MapId = "wodonga-cbd";
 let worldScale = 1.0;
 let trackWidthScale = 1.0;
 let cameraMode: CameraMode = "orbit";
@@ -225,12 +235,13 @@ function rebuildMap() {
     scene.remove(builtMap.root);
     builtMap.dispose();
   }
-  builtMap = buildBelvoirParkMap({
-    scale: { worldScale, trackWidthScale },
-  });
+  builtMap =
+    activeMap === "wodonga-cbd"
+      ? buildWodongaCbdMap({ scale: { worldScale, trackWidthScale } })
+      : buildBelvoirParkMap({ scale: { worldScale, trackWidthScale } });
   scene.add(builtMap.root);
-  fog.near = 130 * worldScale;
-  fog.far = 380 * worldScale;
+  fog.near = (activeMap === "wodonga-cbd" ? 240 : 130) * worldScale;
+  fog.far = (activeMap === "wodonga-cbd" ? 760 : 380) * worldScale;
   buildDebugOverlays(builtMap);
   updateStaticStats();
 }
@@ -254,30 +265,86 @@ function setCameraMode(mode: CameraMode) {
     btn.classList.toggle("active", btn.dataset.cam === mode);
   });
   if (mode === "topdown") {
-    // North-up framing matching the Nearmap orthophoto directly.
-    camera.position.set(-34 * worldScale, 175 * worldScale, 12 * worldScale);
-    controls.target.set(-34 * worldScale, 0, 12 * worldScale);
+    if (activeMap === "wodonga-cbd") {
+      camera.position.set(5 * worldScale, 460 * worldScale, 25 * worldScale);
+      controls.target.set(5 * worldScale, 0, 25 * worldScale);
+    } else {
+      camera.position.set(-34 * worldScale, 175 * worldScale, 12 * worldScale);
+      controls.target.set(-34 * worldScale, 0, 12 * worldScale);
+    }
     controls.update();
   } else if (mode === "orbit") {
     controls.enableDamping = true;
   }
 }
 
+function setActiveMap(mapId: MapId) {
+  activeMap = mapId;
+  document.querySelectorAll<HTMLButtonElement>("button[data-map]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.map === mapId);
+  });
+  const titleEl = document.getElementById("hudTitle");
+  const subEl = document.getElementById("hudSub");
+  const zonesEl = document.getElementById("zoneButtons");
+  if (mapId === "wodonga-cbd") {
+    if (titleEl) titleEl.textContent = "Wodonga CBD Circuit";
+    if (subEl) subEl.textContent = "High St · Elgin Blvd · Hovell St · Lawrence St Roundabout";
+    if (zonesEl) {
+      zonesEl.innerHTML = `
+        <button data-zone="watertower">Water Tower &amp; Roundabout</button>
+        <button data-zone="high_south">High St South &amp; Post</button>
+        <button data-zone="high_north">High St North &amp; Plaza</button>
+        <button data-zone="elgin">Elgin Blvd &amp; Mann Central</button>
+        <button data-zone="palm_rab">Palm Roundabout</button>
+        <button data-zone="hovell_civic">Hovell St &amp; The Cube</button>
+      `;
+    }
+    camera.position.set(-125 * worldScale, 82 * worldScale, 290 * worldScale);
+    controls.target.set(-20 * worldScale, 4 * worldScale, 40 * worldScale);
+  } else {
+    if (titleEl) titleEl.textContent = "Belvoir Park Playground";
+    if (subEl) subEl.textContent = "Sumsion Gardens, Wodonga VIC · Open Arena";
+    if (zonesEl) {
+      zonesEl.innerHTML = `
+        <button data-zone="stage2">Stage 2 Tower &amp; Ninja</button>
+        <button data-zone="creek">Creek Bridge &amp; Foxes</button>
+        <button data-zone="stage1">Stage 1 Boardwalks</button>
+        <button data-zone="south">South &amp; Spinners</button>
+        <button data-zone="garden">Celebration Garden</button>
+        <button data-zone="carpark">Huon Car Park</button>
+      `;
+    }
+    camera.position.set(-34 * worldScale, 88 * worldScale, 126 * worldScale);
+    controls.target.set(-34 * worldScale, 0, 8 * worldScale);
+  }
+  controls.update();
+  bindZoneButtons();
+  rebuildMap();
+}
+
+function bindZoneButtons() {
+  document.querySelectorAll<HTMLButtonElement>("button[data-zone]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const z = ZONE_PRESETS[btn.dataset.zone!];
+      if (!z) return;
+      setCameraMode("orbit");
+      camera.position.set(z.pos[0] * worldScale, z.pos[1] * worldScale, z.pos[2] * worldScale);
+      controls.target.set(z.target[0] * worldScale, z.target[1] * worldScale, z.target[2] * worldScale);
+      controls.update();
+    });
+  });
+}
+
 // UI wiring
+document.querySelectorAll<HTMLButtonElement>("button[data-map]").forEach((btn) => {
+  btn.addEventListener("click", () => setActiveMap(btn.dataset.map as MapId));
+});
+
 document.querySelectorAll<HTMLButtonElement>("button[data-cam]").forEach((btn) => {
   btn.addEventListener("click", () => setCameraMode(btn.dataset.cam as CameraMode));
 });
 
-document.querySelectorAll<HTMLButtonElement>("button[data-zone]").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    const z = ZONE_PRESETS[btn.dataset.zone!];
-    if (!z) return;
-    setCameraMode("orbit");
-    camera.position.set(z.pos[0] * worldScale, z.pos[1] * worldScale, z.pos[2] * worldScale);
-    controls.target.set(z.target[0] * worldScale, z.target[1] * worldScale, z.target[2] * worldScale);
-    controls.update();
-  });
-});
+bindZoneButtons();
 
 (document.getElementById("chkTrack") as HTMLInputElement).addEventListener("change", (e) => {
   grpTrack.visible = (e.target as HTMLInputElement).checked;
@@ -388,7 +455,7 @@ window.__dbrMapViewer = {
 };
 
 // Init
-rebuildMap();
+setActiveMap("wodonga-cbd");
 
 let lastTime = performance.now();
 let fpsFrames = 0;
@@ -405,11 +472,12 @@ function animate(now: number) {
 
   if (cameraMode === "flyover") {
     const ang = tSec * 0.14;
-    const rad = 118 * worldScale;
-    const cx = -14 * worldScale;
-    const cz = -4 * worldScale;
-    camera.position.set(cx + Math.cos(ang) * rad, 56 * worldScale, cz + Math.sin(ang) * rad);
-    controls.target.set(cx, 1.5 * worldScale, cz);
+    const rad = (activeMap === "wodonga-cbd" ? 260 : 118) * worldScale;
+    const cx = (activeMap === "wodonga-cbd" ? 0 : -14) * worldScale;
+    const cz = (activeMap === "wodonga-cbd" ? 20 : -4) * worldScale;
+    const h = (activeMap === "wodonga-cbd" ? 115 : 56) * worldScale;
+    camera.position.set(cx + Math.cos(ang) * rad, h, cz + Math.sin(ang) * rad);
+    controls.target.set(cx, 4 * worldScale, cz);
     controls.update();
   } else if (cameraMode === "lap" && builtMap) {
     const wps = builtMap.track.waypoints;

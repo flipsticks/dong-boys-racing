@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%235F7048'/><polygon points='16,6 24,22 8,22' fill='%23A4C36A'/></svg>" />
-    <title>Belvoir Park Playground — Map Viewer | Dong Boys Racing</title>
+    <title>Wodonga CBD Circuit — Map Viewer | Dong Boys Racing</title>
     <style>
       * {
         box-sizing: border-box;
@@ -166,10 +166,16 @@
 
     <aside class="hud-panel" id="hudPanel">
       <button class="collapse-btn" id="btnTogglePanel" title="Toggle panel">Hide</button>
-      <h1 class="hud-title">Belvoir Park Playground</h1>
-      <p class="hud-sub">Sumsion Gardens, Wodonga VIC · Open Arena</p>
+      <h1 class="hud-title" id="hudTitle">Wodonga CBD Circuit</h1>
+      <p class="hud-sub" id="hudSub">High St · Elgin Blvd · Hovell St · Lawrence St Roundabout</p>
 
       <div class="panel-body" id="panelBody">
+        <div class="section-label">Track Select</div>
+        <div class="btn-grid">
+          <button data-map="wodonga-cbd" class="active">Wodonga CBD</button>
+          <button data-map="belvoir-park">Belvoir Park</button>
+        </div>
+
         <div class="section-label">Camera Mode</div>
         <div class="btn-grid">
           <button data-cam="orbit" class="active">Orbit</button>
@@ -179,13 +185,13 @@
         </div>
 
         <div class="section-label">Zone Shortcuts</div>
-        <div class="btn-grid zones">
-          <button data-zone="stage2">Stage 2 Tower &amp; Ninja</button>
-          <button data-zone="creek">Creek Bridge &amp; Foxes</button>
-          <button data-zone="stage1">Stage 1 Boardwalks</button>
-          <button data-zone="south">South &amp; Spinners</button>
-          <button data-zone="garden">Celebration Garden</button>
-          <button data-zone="carpark">Huon Car Park</button>
+        <div class="btn-grid zones" id="zoneButtons">
+          <button data-zone="watertower">Water Tower &amp; Roundabout</button>
+          <button data-zone="high_south">High St South &amp; Post</button>
+          <button data-zone="high_north">High St North &amp; Plaza</button>
+          <button data-zone="elgin">Elgin Blvd &amp; Mann Central</button>
+          <button data-zone="palm_rab">Palm Roundabout</button>
+          <button data-zone="hovell_civic">Hovell St &amp; The Cube</button>
         </div>
 
         <div class="section-label">Debug Overlays</div>
