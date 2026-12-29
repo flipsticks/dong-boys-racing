@@ -85,7 +85,7 @@ jobs:
     name: Build Client & Server Bundles
     needs: check
     if: needs.check.outputs.should_release == 'true'
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -94,10 +94,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: "npm"
 
-      - name: Install workspace dependencies
-        run: npm ci
+      - name: Install workspace dependencies (Linux-native optional binaries)
+        run: rm -f package-lock.json && npm install
 
       - name: Validate, typecheck & build client + server bundles
         run: |
