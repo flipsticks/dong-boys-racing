@@ -85,7 +85,7 @@ jobs:
     name: Build Client & Server Bundles
     needs: check
     if: needs.check.outputs.should_release == 'true'
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -117,7 +117,7 @@ jobs:
     name: Build macOS (.dmg & .zip)
     needs: [check, build-bundles]
     if: needs.check.outputs.should_release == 'true'
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
