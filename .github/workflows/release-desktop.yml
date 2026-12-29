@@ -81,8 +81,8 @@ jobs:
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "Decision: should_release=${SHOULD_RELEASE}, tag=${TAG}"
 
-  build-mac:
-    name: Build macOS (.dmg & .zip)
+  build-bundles:
+    name: Build Client & Server Bundles
     needs: check
     if: needs.check.outputs.should_release == 'true'
     runs-on: macos-14
@@ -99,10 +99,39 @@ jobs:
       - name: Install workspace dependencies
         run: npm ci
 
-      - name: Typecheck & build client + server bundles
+      - name: Validate, typecheck & build client + server bundles
         run: |
           npm run typecheck
           npm run build
+
+      - name: Upload built web + server bundles
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-bundles
+          path: |
+            client/dist
+            server/dist
+          if-no-files-found: error
+
+  build-mac:
+    name: Build macOS (.dmg & .zip)
+    needs: [check, build-bundles]
+    if: needs.check.outputs.should_release == 'true'
+    runs-on: macos-14
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Download built web + server bundles
+        uses: actions/download-artifact@v4
+        with:
+          name: app-bundles
+          path: .
 
       - name: Install desktop dependencies
         working-directory: desktop
@@ -123,7 +152,7 @@ jobs:
 
   build-win:
     name: Build Windows (.exe)
-    needs: check
+    needs: [check, build-bundles]
     if: needs.check.outputs.should_release == 'true'
     runs-on: windows-latest
     steps:
@@ -134,13 +163,12 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: "npm"
 
-      - name: Install workspace dependencies
-        run: npm ci
-
-      - name: Build client + server bundles
-        run: npm run build
+      - name: Download built web + server bundles
+        uses: actions/download-artifact@v4
+        with:
+          name: app-bundles
+          path: .
 
       - name: Install desktop dependencies
         working-directory: desktop
