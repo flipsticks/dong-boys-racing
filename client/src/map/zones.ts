@@ -156,14 +156,6 @@ export const SOFTFALL_PADS: SoftfallPad[] = [
     colorHex: 0xd8c096,
     lift: 0.022,
   },
-  // Stage 1 dark-blue rubber splash pad under boardwalk elbow (zone3_stage1_main.jpg!)
-  {
-    id: "stage1_elbow_blue_pad",
-    kind: "rubber_teal",
-    points: makeEllipsePoly(-21.5, 4.0, 4.6, 4.0, 14),
-    colorHex: 0x3b6e87,
-    lift: 0.036,
-  },
   // Note: stage1_sensory_base and dry_creek_pebble_bed are built as tessellated
   // terrain-conforming meshes inside buildMap.ts so they never float or slice!
 
@@ -226,7 +218,7 @@ export const SOFTFALL_PADS: SoftfallPad[] = [
     kind: "bark",
     points: makeEllipsePoly(-92.0, -12.0, 10.8, 9.8, 20),
     colorHex: 0xd5b68b,
-    lift: 0.024,
+    lift: 0.065,
   },
   // Bright green & dark charcoal base rubber pad under Monolith tower (-91.5, -12.5)
   {
@@ -234,14 +226,14 @@ export const SOFTFALL_PADS: SoftfallPad[] = [
     kind: "rubber_teal",
     points: makeEllipsePoly(-91.5, -12.5, 4.4, 3.8, 16),
     colorHex: 0x4ea356,
-    lift: 0.034,
+    lift: 0.085,
   },
   {
     id: "stage2_monolith_base_charcoal",
     kind: "rubber_sand",
     points: makeEllipsePoly(-90.4, -11.6, 2.8, 2.4, 14),
     colorHex: 0x363b40,
-    lift: 0.038,
+    lift: 0.092,
   },
   // Two-tone swirling bright green & dark forest-green rubber kidney pad for Wheelchair Carousel (-87.0, -15.0)
   {
@@ -249,14 +241,14 @@ export const SOFTFALL_PADS: SoftfallPad[] = [
     kind: "rubber_teal",
     points: makeEllipsePoly(-87.0, -15.0, 3.8, 4.2, 16),
     colorHex: 0x54a85a,
-    lift: 0.035,
+    lift: 0.086,
   },
   {
     id: "stage2_carousel_rubber_inner",
     kind: "rubber_teal",
     points: makeEllipsePoly(-86.5, -14.2, 2.5, 2.5, 14),
     colorHex: 0x2f6942,
-    lift: 0.041,
+    lift: 0.095,
   },
   // Dark charcoal rubber landing pads under NW & SE Monolith enclosed tube slides
   {
@@ -264,14 +256,14 @@ export const SOFTFALL_PADS: SoftfallPad[] = [
     kind: "rubber_sand",
     points: makeEllipsePoly(-97.5, -16.0, 3.0, 2.5, 14),
     colorHex: 0x363b40,
-    lift: 0.036,
+    lift: 0.088,
   },
   {
     id: "stage2_twisted_landing_rubber",
     kind: "rubber_sand",
     points: makeEllipsePoly(-88.2, -9.8, 2.4, 2.2, 14),
     colorHex: 0x363b40,
-    lift: 0.037,
+    lift: 0.090,
   },
 
   // Stage 2 Spider-Web Dome bark pocket (-72.0, +6.0) east of accessible BBQ shelter
@@ -371,13 +363,18 @@ export const SOFTFALL_PADS: SoftfallPad[] = [
 
 /** Elevated timber boardwalks from exact OSM lines + wooden creek footbridge. */
 export const BOARDWALKS: BoardwalkSpec[] = [
-  ...BOARDWALK_PATHS.filter((p) => p.id !== "way/1082448475" && p.id !== "way/1559432850").map((p) => ({
-    id: p.id,
-    points: p.points,
-    width: p.id === "way/1082448472" ? 3.0 : p.id === "way/1559432842" ? 2.5 : 2.1,
-    deckY: p.id === "way/1082448472" ? 1.25 : p.id === "way/1559432842" ? 0.08 : 0.35,
-    rampLength: p.id === "way/1082448472" ? 7.0 : 4.0,
-  })),
+  ...BOARDWALK_PATHS.filter((p) => p.id !== "way/1082448475" && p.id !== "way/1559432850").map((p) => {
+    if (p.id === "way/1082448472") {
+      return { id: p.id, points: p.points, width: 2.6, deckY: 1.45, rampLength: 7.0 };
+    }
+    if (p.id === "way/1559432849") {
+      return { id: p.id, points: p.points, width: 2.0, deckY: 1.48, rampLength: 0 };
+    }
+    if (p.id === "way/1559432842") {
+      return { id: p.id, points: p.points, width: 2.5, deckY: 0.08, rampLength: 4.0 };
+    }
+    return { id: p.id, points: p.points, width: 2.1, deckY: 0.35, rampLength: 4.0 };
+  }),
   WOODEN_CREEK_BRIDGE,
 ];
 
@@ -502,6 +499,17 @@ export function sampleBaseTerrainHeight(x: number, z: number): number {
     h += edgeT * edgeT * (1.2 + Math.max(0, wave));
   }
 
+  // Gently flatten Stage 2 west teardrop (Monolith & Carousel around -92, -12) so zero green terrain triangles poke through
+  const monolithDist = Math.hypot(x + 92, z + 12);
+  if (monolithDist < 14.0) {
+    if (monolithDist <= 11.2) {
+      h = 0;
+    } else {
+      const t = (monolithDist - 11.2) / 2.8;
+      h *= t * t * (3 - 2 * t);
+    }
+  }
+
   for (const cp of CAR_PARK_AREAS) {
     if (pointInPolygon(x, z, cp.points)) return 0;
   }
@@ -541,8 +549,8 @@ export function sampleBoardwalkElevation(x: number, z: number): { onBoardwalk: b
         const s = accum + segLens[i] * t;
         const ramp = Math.min(bw.rampLength, totalLen * 0.25);
         let factor = 1;
-        if (totalLen > 6 && s < ramp) factor = s / ramp;
-        else if (totalLen > 6 && totalLen - s < ramp) factor = (totalLen - s) / ramp;
+        if (ramp > 0 && totalLen > 6 && s < ramp) factor = s / ramp;
+        else if (ramp > 0 && totalLen > 6 && totalLen - s < ramp) factor = (totalLen - s) / ramp;
         const baseG = sampleBaseTerrainHeight(cx, cz);
         const deckY = baseG + 0.045 + (bw.deckY - 0.045) * factor;
         if (deckY > bestY) {
@@ -587,7 +595,9 @@ export function buildFenceSegments(): FenceSegment[] {
           break;
         }
       }
-      if (Math.hypot(mx - -21.5, mz - 4.0) < 5.0) skip = true; // blue splash pad
+      // Skip Stage 1 inner curved chain-link fence (rendered with alpha-cutout black wire mesh in playgroundStructures.ts)
+      if (mx >= -19.0 && mx <= 13.5 && mz >= -7.0 && mz <= 11.0) skip = true;
+      if (Math.hypot(mx - -21.5, mz - 4.0) < 5.0) skip = true; // boardwalk elbow clearance
       if (Math.hypot(mx - -6.5, mz - 11.2) < 3.6) skip = true; // toddler fort
       if (Math.hypot(mx - -2.0, mz - 15.0) < 5.2) skip = true; // south gate
       if (Math.hypot(mx - -26.0, mz - 12.0) < 5.2) skip = true; // SW gate
@@ -647,7 +657,7 @@ function isClearForTree(x: number, z: number, extraPad = 0): boolean {
     }
   }
   for (const bw of BOARDWALKS) {
-    if (distanceToPolyline(x, z, bw.points) < bw.width * 0.7 + 2.0 + extraPad) {
+    if (distanceToPolyline(x, z, bw.points) < bw.width * 0.7 + 2.8 + extraPad) {
       return false;
     }
   }
@@ -670,7 +680,7 @@ function isClearForTree(x: number, z: number, extraPad = 0): boolean {
 
   // Keep every Nearmap-verified hero play zone & ALL of Stage 1 playground interior clear of trees!
   if (STAGE1_PLAYGROUND_POLY.length >= 3 && pointInPolygon(x, z, STAGE1_PLAYGROUND_POLY)) return false;
-  if (x > -32 && x < 12 && z > -26 && z < 24) return false; // Stage 1 forts, boardwalks, sails, canopies & plaza
+  if (x > -33.5 && x < 12 && z > -26 && z < 24) return false; // Stage 1 forts, boardwalks, sails, canopies & plaza
   if (Math.hypot(x - -6.8, z - 19.2) < 5.0) return false; // Mosaic plaza & south gate
   if (Math.hypot(x - -12.5, z - 31.0) < 5.2) return false; // SE white triangular shade sail
   if (Math.hypot((x - STAGE2_LAWN_MOUND.x) / 9.5, (z - STAGE2_LAWN_MOUND.z) / 11.5) < 1.0) return false;

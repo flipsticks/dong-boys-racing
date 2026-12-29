@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Dong Boys Racing — Belvoir Park Example Run</title>
+    <title>Dong Boys Racing — Wodonga RC Grand Prix</title>
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23C92A2A'/%3E%3Ctext x='16' y='22' font-size='18' text-anchor='middle' fill='%23FEF08A' font-family='monospace' font-weight='bold'%3ERC%3C/text%3E%3C/svg%3E"
@@ -35,7 +35,7 @@
         width: 100%;
         height: 100%;
         overflow: hidden;
-        background: #d8e7b8;
+        background: #87c7f4;
         font-family: var(--font-ui);
         color: var(--text-main);
       }
@@ -53,6 +53,10 @@
         inset: 0;
         pointer-events: none;
         z-index: 10;
+      }
+
+      #hud-root.hidden {
+        display: none !important;
       }
 
       .hud-card {
@@ -285,6 +289,10 @@
       #hud-banner {
         margin-top: 4px;
         padding: 7px 16px;
+        max-width: min(460px, calc(100vw - 480px));
+        overflow: hidden;
+        text-overflow: ellipsis;
+        text-align: center;
         border-radius: 999px;
         background: rgba(15, 23, 42, 0.9);
         border: 2px solid var(--accent-gold);
@@ -381,7 +389,7 @@
       /* REAR INCOMING THREAT INDICATOR (above keys bar) */
       #hud-rear-warning {
         position: absolute;
-        bottom: 112px;
+        bottom: 94px;
         left: 50%;
         transform: translateX(-50%);
         padding: 5px 14px;
@@ -431,10 +439,10 @@
       /* COLLAPSIBLE PHYSICS & POWER-UP TUNER DRAWER */
       #tuner-drawer {
         position: absolute;
-        top: 62px;
+        top: 76px;
         right: 14px;
         width: 312px;
-        max-height: calc(100vh - 260px);
+        max-height: calc(100vh - 280px);
         overflow-y: auto;
         padding: 12px;
         display: none;
@@ -580,6 +588,14 @@
         align-items: center;
         gap: 5px;
         color: #cbd5e1;
+        min-width: 0;
+      }
+
+      .standing-row .st-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        max-width: 105px;
       }
 
       .standing-row.me {
@@ -646,39 +662,45 @@
         bottom: 14px;
         left: 50%;
         transform: translateX(-50%);
-        padding: 9px 14px;
+        padding: 6px 10px;
         display: flex;
         align-items: flex-end;
-        gap: 14px;
+        gap: 8px;
         pointer-events: none;
+      }
+
+      @media (max-width: 1120px) {
+        #keys-card {
+          display: none;
+        }
       }
 
       .wasd-cluster {
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 4px;
+        gap: 3px;
       }
 
       .wasd-row {
         display: flex;
-        gap: 4px;
+        gap: 3px;
       }
 
       .action-cluster {
         display: flex;
         flex-direction: column;
-        gap: 4px;
+        gap: 3px;
       }
 
       .keycap {
-        min-width: 38px;
-        height: 36px;
-        padding: 0 8px;
-        border-radius: 7px;
+        min-width: 30px;
+        height: 28px;
+        padding: 0 6px;
+        border-radius: 6px;
         background: rgba(30, 41, 59, 0.92);
         border: 2px solid rgba(148, 163, 184, 0.45);
-        box-shadow: 0 4px 0 #0f172a;
+        box-shadow: 0 3px 0 #0f172a;
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -688,22 +710,22 @@
       }
 
       .keycap .k-main {
-        font-size: 13px;
+        font-size: 11px;
         font-weight: 900;
         line-height: 1;
         color: #f8fafc;
       }
 
       .keycap .k-sub {
-        font-size: 8px;
+        font-size: 7px;
         font-weight: 700;
         color: #94a3b8;
-        margin-top: 2px;
-        letter-spacing: 0.05em;
+        margin-top: 1px;
+        letter-spacing: 0.04em;
       }
 
       .keycap.wide {
-        min-width: 134px;
+        min-width: 96px;
       }
 
       .keycap.pressed {
@@ -827,8 +849,9 @@
   </head>
   <body>
     <div id="viewport"></div>
+    <div id="menu-root"></div>
 
-    <div id="hud-root">
+    <div id="hud-root" class="hidden">
       <!-- TOP-LEFT: Circuit Picker, Real Car Model Picker & 3 Tuning Presets -->
       <div id="car-switcher-panel" class="hud-card">
         <div class="panel-kicker">Circuit Map</div>
@@ -856,8 +879,9 @@
         <div id="hud-banner"></div>
       </div>
 
-      <!-- TOP-RIGHT: Audio, Graphics & Tuner Controls -->
+      <!-- TOP-RIGHT: Menu, Audio, Graphics & Tuner Controls -->
       <div id="top-right-controls" class="hud-card">
+        <button id="btn-back-menu" type="button" class="pill-btn" title="Return to Menu / Paddock">← Menu</button>
         <button id="btn-audio-mute" type="button" class="pill-btn">🔊 SFX</button>
         <button id="btn-music-toggle" type="button" class="pill-btn">🎵 Music: ON</button>
         <input

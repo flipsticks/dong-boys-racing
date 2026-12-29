@@ -4,11 +4,13 @@ import type { DemoPowerUpId, SimCarState, SimEvent } from "../sim/types";
  * Hybrid Retro Audio Engine for Dong Boys Racing:
  *  - 100% procedural 8-bit / 16-bit WebAudio synth for engine, RC whine,
  *    drift tire screech, low-grip surface rumble, and every gameplay SFX.
+ *  - DynamicsCompressorNode limiter on master bus for zero digital clipping.
  *  - Toggleable bundled CC0 chiptune race music from `/audio/music/race_theme_1.mp3`
  *    & `race_theme_2.mp3` (served from `assets/audio/music/`).
  */
 export class RetroAudioManager {
   private ctx: AudioContext | null = null;
+  private compressor: DynamicsCompressorNode | null = null;
   private masterGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
 
@@ -20,6 +22,7 @@ export class RetroAudioManager {
   private rcWhineOsc: OscillatorNode | null = null;
   private rcWhineGain: GainNode | null = null;
 
+  private noiseSource: AudioBufferSourceNode | null = null;
   private noiseFilter: BiquadFilterNode | null = null;
   private noiseGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
@@ -53,13 +56,23 @@ export class RetroAudioManager {
   /** Call on first user interaction (keydown / pointerdown) to unlock WebAudio safely. */
   unlock(): void {
     if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       this.ctx = new AudioCtx();
 
+      this.compressor = this.ctx.createDynamicsCompressor();
+      this.compressor.threshold.value = -10;
+      this.compressor.knee.value = 12;
+      this.compressor.ratio.value = 8;
+      this.compressor.attack.value = 0.003;
+      this.compressor.release.value = 0.15;
+      this.compressor.connect(this.ctx.destination);
+
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
-      this.masterGain.connect(this.ctx.destination);
+      this.masterGain.connect(this.compressor);
 
       this.sfxGain = this.ctx.createGain();
       this.sfxGain.gain.value = 0.85;
@@ -107,6 +120,65 @@ export class RetroAudioManager {
     }
     if (this.musicEl) {
       this.musicEl.volume = this.muted ? 0 : this.masterVolume * 0.34;
+    }
+  }
+
+  /** Cleanly stop continuous oscillators, pause music, and close the AudioContext. */
+  dispose(): void {
+    if (this.musicEl) {
+      this.musicEl.pause();
+      this.musicEl.src = "";
+      this.musicEl = null;
+    }
+    try {
+      this.engineOsc?.stop();
+    } catch {
+      // ignore if already stopped
+    }
+    try {
+      this.rcWhineOsc?.stop();
+    } catch {
+      // ignore if already stopped
+    }
+    try {
+      this.noiseSource?.stop();
+    } catch {
+      // ignore if already stopped
+    }
+    this.engineOsc?.disconnect();
+    this.engineFilter?.disconnect();
+    this.engineGain?.disconnect();
+    this.rcWhineOsc?.disconnect();
+    this.rcWhineGain?.disconnect();
+    this.noiseSource?.disconnect();
+    this.noiseFilter?.disconnect();
+    this.noiseGain?.disconnect();
+    this.sfxGain?.disconnect();
+    this.masterGain?.disconnect();
+    this.compressor?.disconnect();
+
+    this.engineOsc = null;
+    this.engineFilter = null;
+    this.engineGain = null;
+    this.rcWhineOsc = null;
+    this.rcWhineGain = null;
+    this.noiseSource = null;
+    this.noiseFilter = null;
+    this.noiseGain = null;
+    this.noiseBuffer = null;
+    this.sfxGain = null;
+    this.masterGain = null;
+    this.compressor = null;
+    this.unlocked = false;
+
+    if (this.ctx) {
+      const ctxToClose = this.ctx;
+      this.ctx = null;
+      if (ctxToClose.state !== "closed") {
+        void ctxToClose.close().catch(() => {
+          // ignore close rejection
+        });
+      }
     }
   }
 
@@ -186,9 +258,9 @@ export class RetroAudioManager {
     this.rcWhineOsc.start();
 
     // 3. Bandpass retro noise for tire drift screech + off-road surface rumble
-    const noiseSource = ctx.createBufferSource();
-    noiseSource.buffer = this.noiseBuffer;
-    noiseSource.loop = true;
+    this.noiseSource = ctx.createBufferSource();
+    this.noiseSource.buffer = this.noiseBuffer;
+    this.noiseSource.loop = true;
 
     this.noiseFilter = ctx.createBiquadFilter();
     this.noiseFilter.type = "bandpass";
@@ -198,18 +270,18 @@ export class RetroAudioManager {
     this.noiseGain = ctx.createGain();
     this.noiseGain.gain.value = 0.0;
 
-    noiseSource.connect(this.noiseFilter);
+    this.noiseSource.connect(this.noiseFilter);
     this.noiseFilter.connect(this.noiseGain);
     this.noiseGain.connect(this.sfxGain);
-    noiseSource.start();
+    this.noiseSource.start();
   }
 
   /** Update continuous engine pitch, RC whine, tire screech, and roulette tick every frame. */
-  updateTelemetry(player: SimCarState, throttleHeld: boolean, dt: number): void {
-    if (!this.ctx || !this.unlocked) return;
+  updateTelemetry(player: SimCarState, throttleHeld: boolean, dt: number, maxSpeed = 32): void {
+    if (!this.ctx || !this.unlocked || this.ctx.state !== "running") return;
     const now = this.ctx.currentTime;
 
-    const speedRatio = Math.min(1.5, player.speed / 32);
+    const speedRatio = Math.min(1.5, player.speed / Math.max(1, maxSpeed));
     const boostPitch = player.boostSec > 0 ? 1.24 : 1.0;
 
     // Engine pitch & timbre
@@ -232,7 +304,7 @@ export class RetroAudioManager {
 
     // Drift tire screech vs. corner-scrub chirp vs. low-grip gravel/grass rumble
     if (this.noiseFilter && this.noiseGain) {
-      const movingFast = player.speed > 3.5;
+      const movingFast = player.speed > Math.max(1.8, maxSpeed * 0.11);
       if (movingFast && player.drifting) {
         // High-pitched arcade drift squeal
         const squealFreq = 1450 + player.driftTier * 360 + Math.min(400, Math.abs(player.lateralSpeed) * 45);
@@ -269,7 +341,7 @@ export class RetroAudioManager {
   }
 
   handleEvents(events: SimEvent[], playerId: string): void {
-    if (!this.ctx || !this.unlocked || this.muted) return;
+    if (!this.ctx || !this.unlocked || this.muted || this.ctx.state !== "running") return;
 
     for (const ev of events) {
       switch (ev.type) {
@@ -332,14 +404,85 @@ export class RetroAudioManager {
         case "lap_complete":
           if (ev.carId === playerId) this.playLapFanfare();
           break;
+        default: {
+          // Track / stunt events (forward-compatible with expanded SimEvent union)
+          const ext = ev as { type: string; carId?: string };
+          const isPlayer = !ext.carId || ext.carId === playerId;
+          if (ext.type === "ramp_launch") {
+            if (isPlayer) this.playRampLaunch();
+          } else if (ext.type === "air_trick") {
+            if (isPlayer) this.playAirTrick();
+          } else if (ext.type === "ramp_land_boost") {
+            if (isPlayer) this.playRampLandBoost();
+          } else if (ext.type === "boost_pad") {
+            if (isPlayer) this.playBoostPad();
+          } else if (ext.type === "env_hazard_hit") {
+            this.playEnvHazardHit(isPlayer ? 1.0 : 0.45);
+          }
+          break;
+        }
       }
     }
   }
 
   playUiClick(): void {
-    if (!this.ctx || !this.unlocked || this.muted) return;
+    if (!this.ctx || !this.unlocked || this.muted || this.ctx.state !== "running") return;
     this.playTone(680, 0.04, "square", 0.09);
     this.playTone(940, 0.05, "square", 0.08, 0.035);
+  }
+
+  /** Play a car-specific retro arcade horn for the Mario Kart garage selection screen. */
+  playCarHorn(carId?: string): void {
+    if (!this.ctx || !this.unlocked || this.muted || this.ctx.state !== "running") return;
+
+    switch (carId) {
+      case "mx5_nd":
+        // Bright Japanese roadster sporty double-beep!
+        this.playTone(622.25, 0.085, "square", 0.11, 0);
+        this.playTone(783.99, 0.085, "triangle", 0.1, 0);
+        this.playTone(622.25, 0.11, "square", 0.11, 0.12);
+        this.playTone(783.99, 0.11, "triangle", 0.1, 0.12);
+        break;
+      case "commodore_2006":
+        // Muscular Aussie V8 low dual-horn blast
+        this.playTone(329.63, 0.24, "sawtooth", 0.12, 0);
+        this.playTone(415.3, 0.24, "sawtooth", 0.1, 0);
+        break;
+      case "hilux_2020":
+        // Rugged deep ute/truck horn honk
+        this.playTone(220, 0.28, "sawtooth", 0.13, 0, 214);
+        this.playTone(277.18, 0.28, "sawtooth", 0.11, 0, 270);
+        break;
+      case "falcon_2012":
+        // Classic Aussie ute punchy twin-tone
+        this.playTone(369.99, 0.22, "sawtooth", 0.12, 0);
+        this.playTone(466.16, 0.22, "square", 0.09, 0);
+        break;
+      case "subaru_xv":
+        // Crisp rally twin-tone chirp
+        this.playTone(523.25, 0.1, "square", 0.11, 0);
+        this.playTone(659.25, 0.14, "square", 0.11, 0.09);
+        break;
+      case "festiva_1999":
+        // Cheeky econobox "meep-meep!"
+        this.playTone(783.99, 0.075, "square", 0.11, 0, 820);
+        this.playTone(987.77, 0.075, "square", 0.09, 0, 1020);
+        this.playTone(783.99, 0.095, "square", 0.11, 0.11, 830);
+        this.playTone(987.77, 0.095, "square", 0.09, 0.11, 1040);
+        break;
+      case "i30_2015":
+        // Modern upbeat hatch double-honk
+        this.playTone(554.37, 0.09, "triangle", 0.12, 0);
+        this.playTone(698.46, 0.09, "square", 0.09, 0);
+        this.playTone(554.37, 0.12, "triangle", 0.12, 0.12);
+        this.playTone(698.46, 0.12, "square", 0.09, 0.12);
+        break;
+      default:
+        // Friendly retro arcade horn
+        this.playTone(440, 0.16, "square", 0.11, 0);
+        this.playTone(554.37, 0.16, "triangle", 0.1, 0);
+        break;
+    }
   }
 
   private playTone(
@@ -427,6 +570,42 @@ export class RetroAudioManager {
     this.playTone(240, 0.24, "sawtooth", 0.13, 0, peak);
     this.playTone(360, 0.28, "square", 0.1, 0.03, peak * 1.25);
     this.playNoiseBurst(0.28, tier === 2 ? 1800 : 1200, 0.16);
+  }
+
+  private playRampLaunch(): void {
+    // Springy arcade launch whoosh off a stunt ramp
+    this.playTone(190, 0.2, "triangle", 0.15, 0, 660);
+    this.playTone(330, 0.16, "square", 0.1, 0.03, 880);
+    this.playNoiseBurst(0.18, 1750, 0.13, 0.02);
+  }
+
+  private playAirTrick(): void {
+    // Sparkling Mario-Kart-style 3-note ascending arpeggio chime!
+    this.playTone(659.25, 0.075, "square", 0.13, 0);
+    this.playTone(880, 0.08, "square", 0.13, 0.055);
+    this.playTone(1318.5, 0.16, "triangle", 0.15, 0.11, 1567.98);
+  }
+
+  private playRampLandBoost(): void {
+    // Punchy touchdown thump + snappy turbo surge!
+    this.playTone(150, 0.1, "triangle", 0.18, 0, 62);
+    this.playTone(392, 0.22, "sawtooth", 0.14, 0.03, 988);
+    this.playTone(784, 0.18, "square", 0.11, 0.06, 1174.6);
+    this.playNoiseBurst(0.24, 1950, 0.16, 0.02);
+  }
+
+  private playBoostPad(): void {
+    // Crisp arcade chevron speed-pad zip!
+    this.playTone(440, 0.18, "sawtooth", 0.14, 0, 1240);
+    this.playTone(659.25, 0.16, "square", 0.11, 0.03, 1480);
+    this.playNoiseBurst(0.2, 2400, 0.13, 0);
+  }
+
+  private playEnvHazardHit(scale: number): void {
+    // Crunchy environmental bump + descending retro bonk
+    this.playNoiseBurst(0.18, 680, 0.2 * scale, 0);
+    this.playTone(310, 0.14, "sawtooth", 0.16 * scale, 0, 95);
+    this.playTone(220, 0.18, "square", 0.12 * scale, 0.06, 72);
   }
 
   private playItemPickup(): void {

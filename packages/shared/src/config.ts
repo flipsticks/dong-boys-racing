@@ -55,3 +55,22 @@ export const DEFAULT_SCALE_OVERRIDES: ScaleOverrides = {
   carCollisionScale: GAME_CONFIG.CAR_COLLISION_SCALE,
   trackWidthScale: GAME_CONFIG.TRACK_WIDTH_SCALE,
 };
+
+/** Default visual/physical scale multiplier for 1:4 RC cars on 1:1 meter maps. */
+export const RC_CAR_SCALE = 0.25;
+
+/** High-energy brushless RC physics parameters (shared between client & authoritative server). */
+export const RC_PHYSICS_PARAMS = {
+  entityScale: RC_CAR_SCALE,
+  carRadius: 0.38,
+  baseTopSpeed: 17.5,
+  baseAcceleration: 14.8,
+  brakeDeceleration: 26.0,
+  maxReverseSpeed: 7.2,
+  coastDeceleration: 6.0,
+  baseSteerRate: 2.65,
+  lateralGrip: 10.8,
+  hopImpulse: 1.9,
+  gravity: 16.5,
+  hudKmhScale: 3.6,
+} as const;

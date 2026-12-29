@@ -1,105 +1,41 @@
 import * as THREE from "three";
-import type { ItemPadDef, StartSlotDef, SurfaceType, TrackDefinition, TrackWaypoint } from "@dbr/shared";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import type { ScaleOverrides, SurfaceType } from "@dbr/shared";
 import { buildBelvoirParkMap, type BuiltMap } from "../map";
-import { samplePlaygroundSurface } from "../map/playgroundColliders";
 import type { ProvingGroundData } from "../gameplay/sim/provingGround";
 import {
-  createEskyCoolerMesh,
+  createEskyPadInstancedRenderer,
   createEskyQuestionBadgeTexture,
+  type EskyPadInstancedRenderer,
 } from "../models/esky";
+import {
+  createTrackFeatureVisuals,
+  type TrackFeatureVisuals,
+} from "./trackFeatureMeshes";
+import {
+  CLEAR_CORRIDOR_RADIUS,
+  KERB_WIDTH,
+  RC_TRACK_HALF_WIDTH,
+  createBelvoirWorldData,
+  getTrackSurfaceForSegment,
+} from "./worlds/belvoirWorldData";
+
+export { RC_TRACK_HALF_WIDTH, getTrackSurfaceForSegment };
 
 export interface BelvoirPlayableWorld {
   builtMap: BuiltMap;
   worldData: ProvingGroundData;
   overlayGroup: THREE.Group;
+  eskyRenderer: EskyPadInstancedRenderer;
+  trackFeatures: TrackFeatureVisuals;
+  /** Backwards-compatibility map (idle Eskies are rendered via `eskyRenderer`). */
   itemCrateMeshes: Map<string, THREE.Group>;
+  setPadAvailable(padId: string, available: boolean): void;
+  update(elapsedSec: number, dt: number): void;
   dispose(): void;
 }
 
-/** Half-width (m) of the packed RC racing strip inside the red-and-white kerbs & witch's hats. */
-export const RC_TRACK_HALF_WIDTH = 2.65;
-const KERB_WIDTH = 0.34;
 const KERB_HEIGHT = 0.075;
-const CONE_OFFSET = RC_TRACK_HALF_WIDTH + KERB_WIDTH + 0.08;
-
-/** Distance and signed lateral offset from point (px, pz) to closed waypoint loop centerline. */
-function projectOntoTrackCenterline(
-  px: number,
-  pz: number,
-  waypoints: readonly TrackWaypoint[]
-): { dist: number; wpIdx: number; signedLateral: number } {
-  const n = waypoints.length;
-  let minDistSq = Infinity;
-  let bestWp = 0;
-  let bestSigned = 0;
-  for (let i = 0; i < n; i++) {
-    const a = waypoints[i];
-    const b = waypoints[(i + 1) % n];
-    const abx = b.x - a.x;
-    const abz = b.z - a.z;
-    const lenSq = abx * abx + abz * abz || 1e-6;
-    const t = Math.max(0, Math.min(1, ((px - a.x) * abx + (pz - a.z) * abz) / lenSq));
-    const cx = a.x + abx * t;
-    const cz = a.z + abz * t;
-    const dx = px - cx;
-    const dz = pz - cz;
-    const d2 = dx * dx + dz * dz;
-    if (d2 < minDistSq) {
-      minDistSq = d2;
-      bestWp = i;
-      const len = Math.sqrt(lenSq);
-      // Right-hand normal of clockwise loop (points toward inside of loop!)
-      const rx = -abz / len;
-      const rz = abx / len;
-      bestSigned = dx * rx + dz * rz;
-    }
-  }
-  return { dist: Math.sqrt(minDistSq), wpIdx: bestWp, signedLateral: bestSigned };
-}
-
-function distanceToTrackCenterline(px: number, pz: number, waypoints: readonly TrackWaypoint[]): number {
-  return projectOntoTrackCenterline(px, pz, waypoints).dist;
-}
-
-/**
- * Multi-surface Belvoir Park track layout matching the real park zones:
- *  - North lakeside promenade & West BBQ/Monolith straight: Bitumen (100% grip — Speed domain)
- *  - Stage 1 East Playground sweep (wp 46..81): SPLIT-LINE CORNER — Loose Sand inside apex (Handling shortcut) vs Bitumen outside!
- *  - South Open Playground loop (wp 82..119): Full-width Packed Dirt rally sector!
- *  - West Liberty Swing sweep (wp 120..137): SPLIT-LINE CORNER — Packed Dirt inside apex vs Bitumen outside!
- */
-export function getTrackSurfaceForSegment(wpIdx: number, signedLateral: number): SurfaceType {
-  // Split-Line Corner #1: Stage 1 East Playground (Loose Sand inside right half, Bitumen outside left half)
-  if (wpIdx >= 46 && wpIdx <= 81) {
-    return signedLateral > 0.05 ? "sand_playground" : "path_paved";
-  }
-  // South Open Playground full-width Packed Dirt rally section
-  if (wpIdx >= 82 && wpIdx <= 119) {
-    return "path_dirt";
-  }
-  // Split-Line Corner #2: West Liberty Swing sweep (Packed Dirt inside apex, Bitumen outside)
-  if (wpIdx >= 120 && wpIdx <= 137) {
-    return signedLateral > 0.05 ? "path_dirt" : "path_paved";
-  }
-  return "path_paved";
-}
-
-const SURFACE_CODE_OUTSIDE = 0;
-const SURFACE_CODE_BITUMEN = 1;
-const SURFACE_CODE_DIRT = 2;
-const SURFACE_CODE_SAND = 3;
-
-function surfaceToGridCode(s: SurfaceType): number {
-  if (s === "path_dirt") return SURFACE_CODE_DIRT;
-  if (s === "sand_playground") return SURFACE_CODE_SAND;
-  return SURFACE_CODE_BITUMEN;
-}
-
-function gridCodeToSurface(code: number): SurfaceType {
-  if (code === SURFACE_CODE_DIRT) return "path_dirt";
-  if (code === SURFACE_CODE_SAND) return "sand_playground";
-  return "path_paved";
-}
 
 function createCheckeredBannerTexture(): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
@@ -137,197 +73,126 @@ function createWitchHatConeTemplate(): {
   return { baseGeo, coneGeo, bandGeo };
 }
 
-const CLEAR_CORRIDOR_RADIUS = 4.2;
-const ROAD_LIFT = 0.085;
+function makeVertexColoredBox(
+  w: number,
+  h: number,
+  d: number,
+  colorHex: number,
+  tx = 0,
+  ty = 0,
+  tz = 0,
+  rz = 0
+): THREE.BufferGeometry {
+  const raw = new THREE.BoxGeometry(w, h, d);
+  const geo = raw.toNonIndexed();
+  raw.dispose();
+  if (geo.getAttribute("uv")) geo.deleteAttribute("uv");
+  if (rz !== 0) geo.rotateZ(rz);
+  if (tx !== 0 || ty !== 0 || tz !== 0) geo.translate(tx, ty, tz);
+  geo.computeVertexNormals();
+
+  const count = geo.attributes.position.count;
+  const col = new THREE.Color(colorHex);
+  const colors = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    colors[i * 3] = col.r;
+    colors[i * 3 + 1] = col.g;
+    colors[i * 3 + 2] = col.b;
+  }
+  geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  return geo;
+}
+
+function extractContiguousGapSpans(
+  gapIndices: ReadonlySet<number>,
+  n: number
+): Array<{ startIdx: number; endIdx: number }> {
+  if (gapIndices.size === 0 || n === 0) return [];
+  const sorted = Array.from(gapIndices)
+    .map((idx) => ((idx % n) + n) % n)
+    .sort((a, b) => a - b);
+
+  const spans: Array<{ startIdx: number; endIdx: number }> = [];
+  let start = sorted[0];
+  let prev = sorted[0];
+  for (let i = 1; i < sorted.length; i++) {
+    const curr = sorted[i];
+    if (curr === prev) continue;
+    if (curr === prev + 1) {
+      prev = curr;
+    } else {
+      spans.push({ startIdx: start, endIdx: prev });
+      start = curr;
+      prev = curr;
+    }
+  }
+  spans.push({ startIdx: start, endIdx: prev });
+  return spans;
+}
+
+/**
+ * Builds a single low-poly bright-yellow angled chevron signpost marker in world space,
+ * with dark double chevrons pointing toward `side` (+1 right/inside, -1 left/outside).
+ */
+function buildShortcutChevronSignpostParts(
+  wx: number,
+  wy: number,
+  wz: number,
+  fx: number,
+  fz: number,
+  side: 1 | -1
+): THREE.BufferGeometry[] {
+  // Yaw faces -Z along (fx, fz), so +Z faces approaching drivers and +X points along track right (+rx, +rz)
+  const yaw = Math.atan2(-fx, -fz) - side * 0.35;
+  const parts: THREE.BufferGeometry[] = [
+    // Grounded charcoal steel base plate + post
+    makeVertexColoredBox(0.20, 0.04, 0.20, 0x1e293b, 0, 0.02, 0),
+    makeVertexColoredBox(0.065, 0.54, 0.065, 0x1e293b, 0, 0.29, 0),
+    // Bright-yellow chevron signpost board
+    makeVertexColoredBox(0.56, 0.34, 0.05, 0xfacc15, 0, 0.60, 0),
+  ];
+
+  // Double dark-charcoal chevron arrows protruding cleanly on both front (+Z) and back (-Z) faces
+  for (const cx of [-0.105, 0.105]) {
+    parts.push(
+      makeVertexColoredBox(0.16, 0.042, 0.068, 0x111827, cx, 0.652, 0, -side * 0.75),
+      makeVertexColoredBox(0.16, 0.042, 0.068, 0x111827, cx, 0.548, 0, side * 0.75)
+    );
+  }
+
+  for (const part of parts) {
+    part.rotateY(yaw);
+    part.translate(wx, wy, wz);
+  }
+  return parts;
+}
 
 /**
  * Builds the real Belvoir Park Playground 3D scene for 0.25x RC car racing:
- *  - Clears all non-track props (bushes, tufts, flowers, stumps, rocks, trees) within 4.2m
- *  - Sinks overlapping concrete footpaths underneath so ZERO white streaks poke through
- *  - Smooth packed/paved track strip inside the witch's hats (100% fast/normal speed)
- *  - Low 3D red-and-white racing kerbs hugging both edges of the road
- *  - RC-scaled orange witch's hats outside the kerbs
- *  - RC-scaled checkered Start/Finish gantry & full-width checkered line + tight RC grid
- *  - RC-scaled floating Aussie Esky '?' item crates
- *  - Outside the witch's hats returns grass/park surface so off-track triggers the mild delayed slowdown
+ *  - Pure world data from `createBelvoirWorldData()` (zero duplicated physics/surface math)
+ *  - Clears all non-track props within 4.2m and renders multi-surface track ribbon + kerbs
+ *  - RC-scaled orange witch's hats with clean shortcut gateways + bright-yellow chevron signposts
+ *  - Instanced floating Aussie Esky '?' item crates (3 draw calls total)
+ *  - Batched interactive track features (ramps, boost strips, dynamic hazards)
  */
-export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
+export function createBelvoirPlayableWorld(
+  scale?: Partial<ScaleOverrides>
+): BelvoirPlayableWorld {
+  const pure = createBelvoirWorldData(scale);
+  const { worldData, normals, laneHalfWidth, roadLift, shortcutConeGapIndices } = pure;
+  const track = worldData.track;
+  const waypoints = track.waypoints;
+  const n = waypoints.length;
+  const cp0 = track.checkpoints[0];
+  const coneOffset = laneHalfWidth + KERB_WIDTH + 0.08;
+
   const builtMap = buildBelvoirParkMap({
     showRaceLine: false,
     clearTrackCorridorRadius: CLEAR_CORRIDOR_RADIUS,
-  });
-  const baseTrack = builtMap.track;
-  const n = baseTrack.waypoints.length;
-
-  // Update waypoint halfWidth and surface type to match Belvoir Park's Bitumen/Dirt/Sand layout
-  const waypoints: TrackWaypoint[] = baseTrack.waypoints.map((w, idx) => ({
-    ...w,
-    halfWidth: RC_TRACK_HALF_WIDTH,
-    surface: getTrackSurfaceForSegment(idx, 0),
-  }));
-
-  // Compute smooth right-normal at every waypoint
-  const normals: Array<{ rx: number; rz: number; fx: number; fz: number }> = [];
-  for (let i = 0; i < n; i++) {
-    const prev = waypoints[(i - 1 + n) % n];
-    const next = waypoints[(i + 1) % n];
-    const fx = next.x - prev.x;
-    const fz = next.z - prev.z;
-    const len = Math.hypot(fx, fz) || 1;
-    normals.push({
-      fx: fx / len,
-      fz: fz / len,
-      rx: -fz / len,
-      rz: fx / len,
-    });
-  }
-
-  // Build tight RC-scaled 8-car staggered starting grid behind Checkpoint 0
-  const cp0 = baseTrack.checkpoints[0];
-  const startSlots: StartSlotDef[] = [];
-  if (cp0) {
-    const fwd = cp0.forward;
-    const right = { x: -fwd.z, z: fwd.x };
-    const startYaw = Math.atan2(-fwd.x, -fwd.z);
-    for (let slot = 0; slot < 8; slot++) {
-      const row = Math.floor(slot / 2);
-      const side = slot % 2 === 0 ? -1 : 1;
-      const backDist = 1.65 + row * 1.55;
-      const latOffset = side * 0.68;
-      const sx = cp0.center.x - fwd.x * backDist + right.x * latOffset;
-      const sz = cp0.center.z - fwd.z * backDist + right.z * latOffset;
-      const sy = builtMap.getGroundHeightAt(sx, sz) + ROAD_LIFT;
-      startSlots.push({
-        slotIndex: slot,
-        position: { x: Number(sx.toFixed(3)), y: Number(sy.toFixed(3)), z: Number(sz.toFixed(3)) },
-        yaw: Number(startYaw.toFixed(5)),
-      });
-    }
-  }
-
-  // Build RC-spaced item pad rows cleanly inside the 5.3m paved road strip
-  const itemPads: ItemPadDef[] = [];
-  const rowIndices = [28, 56, 86, 114, 142, 170, 194];
-  rowIndices.forEach((wpIdx, rowIdx) => {
-    const curr = waypoints[wpIdx % n];
-    const norm = normals[wpIdx % n];
-    const cols = 4;
-    for (let c = 0; c < cols; c++) {
-      const offset = (c - (cols - 1) / 2) * 1.15;
-      const px = curr.x + norm.rx * offset;
-      const pz = curr.z + norm.rz * offset;
-      const py = builtMap.getGroundHeightAt(px, pz) + ROAD_LIFT;
-      itemPads.push({
-        id: `rc_pad_r${rowIdx}_c${c}`,
-        position: { x: Number(px.toFixed(3)), y: Number(py.toFixed(3)), z: Number(pz.toFixed(3)) },
-        respawnSec: 6.0,
-      });
-    }
+    ...(scale ? { scale } : {}),
   });
 
-  // Remove colliders belonging to props cleared inside the 4.2m track corridor
-  const clearedColliders = baseTrack.colliders.filter((c) => {
-    if (c.kind === "circle" && c.id.startsWith("prop_")) {
-      return distanceToTrackCenterline(c.x, c.z, waypoints) >= CLEAR_CORRIDOR_RADIUS;
-    }
-    return true;
-  });
-
-  const track: TrackDefinition = {
-    ...baseTrack,
-    waypoints,
-    startSlots: startSlots.length > 0 ? startSlots : baseTrack.startSlots,
-    itemPads,
-    colliders: clearedColliders,
-  };
-
-  function getClosestWaypointIndex(x: number, z: number): number {
-    let bestIdx = 0;
-    let bestDistSq = Infinity;
-    for (let i = 0; i < n; i++) {
-      const w = waypoints[i];
-      const dx = w.x - x;
-      const dz = w.z - z;
-      const d2 = dx * dx + dz * dz;
-      if (d2 < bestDistSq) {
-        bestDistSq = d2;
-        bestIdx = i;
-      }
-    }
-    return bestIdx;
-  }
-
-  // Pre-rasterize track surface (Bitumen / Packed Dirt / Loose Sand / Outside) onto a 0.5m grid for O(1) lookups!
-  const gridMinX = Math.floor(track.bounds.minX) - 4;
-  const gridMaxX = Math.ceil(track.bounds.maxX) + 4;
-  const gridMinZ = Math.floor(track.bounds.minZ) - 4;
-  const gridMaxZ = Math.ceil(track.bounds.maxZ) + 4;
-  const gridStep = 0.5;
-  const gridCols = Math.floor((gridMaxX - gridMinX) / gridStep) + 1;
-  const gridRows = Math.floor((gridMaxZ - gridMinZ) / gridStep) + 1;
-  const trackSurfaceGrid = new Uint8Array(gridCols * gridRows);
-  const insideThreshold = RC_TRACK_HALF_WIDTH + KERB_WIDTH * 0.75;
-
-  for (let rz = 0; rz < gridRows; rz++) {
-    const z = gridMinZ + rz * gridStep;
-    for (let cx = 0; cx < gridCols; cx++) {
-      const x = gridMinX + cx * gridStep;
-      const proj = projectOntoTrackCenterline(x, z, waypoints);
-      if (proj.dist <= insideThreshold) {
-        const surf = getTrackSurfaceForSegment(proj.wpIdx, proj.signedLateral);
-        trackSurfaceGrid[rz * gridCols + cx] = surfaceToGridCode(surf);
-      }
-    }
-  }
-
-  function getTrackGridCode(x: number, z: number): number {
-    const cx = Math.round((x - gridMinX) / gridStep);
-    const cz = Math.round((z - gridMinZ) / gridStep);
-    if (cx >= 0 && cx < gridCols && cz >= 0 && cz < gridRows) {
-      return trackSurfaceGrid[cz * gridCols + cx];
-    }
-    const proj = projectOntoTrackCenterline(x, z, waypoints);
-    if (proj.dist <= insideThreshold) {
-      return surfaceToGridCode(getTrackSurfaceForSegment(proj.wpIdx, proj.signedLateral));
-    }
-    return SURFACE_CODE_OUTSIDE;
-  }
-
-  const worldData: ProvingGroundData = {
-    track,
-    patches: [],
-    arenaHalfWidth: Math.max(Math.abs(track.bounds.minX), Math.abs(track.bounds.maxX)),
-    arenaHalfDepth: Math.max(Math.abs(track.bounds.minZ), Math.abs(track.bounds.maxZ)),
-    getSurfaceAt(x: number, z: number, currentY?: number): SurfaceType {
-      const baseSurf = builtMap.getSurfaceAt(x, z);
-      if (baseSurf === "water_oob") return "water_oob";
-      // Inside the witch's hats & kerbs: exact Bitumen / Packed Dirt / Loose Sand surface!
-      const code = getTrackGridCode(x, z);
-      if (code !== SURFACE_CODE_OUTSIDE) return gridCodeToSurface(code);
-      // On an elevated playground boardwalk, fort deck, timber ramp, or slide: crisp full-grip surface!
-      const pg = samplePlaygroundSurface(x, z, currentY);
-      if (pg.onStructure) return pg.surface;
-      // Outside the witch's hats: preserve park footpaths/boardwalks/sand, otherwise thick grass
-      if (baseSurf === "path_paved" || baseSurf === "boardwalk" || baseSurf === "sand_playground") {
-        return baseSurf;
-      }
-      return "grass";
-    },
-    getHeightAt(x: number, z: number, currentY?: number): number {
-      const baseY = builtMap.getGroundHeightAt(x, z, currentY);
-      return getTrackGridCode(x, z) !== SURFACE_CODE_OUTSIDE ? baseY + ROAD_LIFT : baseY;
-    },
-    getNearestRespawn(x: number, z: number) {
-      const r = builtMap.getNearestRespawn(x, z);
-      return {
-        position: { x: r.x, y: r.y + ROAD_LIFT, z: r.z },
-        yaw: r.yaw,
-      };
-    },
-    getClosestWaypointIndex,
-  };
-
-  // ── Visual Overlay: Packed Paved Ribbon + Red/White Kerbs + RC Cones ─────
+  // ── Visual Overlay: Track Ribbon + Kerbs + Cones + Shortcut Signposts + Eskies + Features ──
   const overlayGroup = new THREE.Group();
   overlayGroup.name = "belvoir_rc_track_overlay";
   const disposables: Array<{ dispose(): void }> = [];
@@ -336,7 +201,7 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
   {
     const roadPositions: number[] = [];
     const roadColors: number[] = [];
-    const subCols = 6; // 6 quads across width (3 left half, 3 right half for sharp split-line corner seam!)
+    const subCols = 6; // 6 quads across width (3 left half, 3 right half for sharp split-line corner seam)
 
     const colBitumen = new THREE.Color("#525B66");
     const colBitumenAlt = new THREE.Color("#4C5560");
@@ -367,23 +232,23 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
         const u0 = (c / subCols) * 2 - 1;
         const u1 = ((c + 1) / subCols) * 2 - 1;
         const uMid = (u0 + u1) * 0.5;
-        const surf = getTrackSurfaceForSegment(i, uMid * RC_TRACK_HALF_WIDTH);
+        const surf = getTrackSurfaceForSegment(i, uMid * laneHalfWidth);
         const col = colorForSurface(surf, i, c);
 
-        const a0x = a.x + na.rx * (RC_TRACK_HALF_WIDTH * u0);
-        const a0z = a.z + na.rz * (RC_TRACK_HALF_WIDTH * u0);
-        const a1x = a.x + na.rx * (RC_TRACK_HALF_WIDTH * u1);
-        const a1z = a.z + na.rz * (RC_TRACK_HALF_WIDTH * u1);
+        const a0x = a.x + na.rx * (laneHalfWidth * u0);
+        const a0z = a.z + na.rz * (laneHalfWidth * u0);
+        const a1x = a.x + na.rx * (laneHalfWidth * u1);
+        const a1z = a.z + na.rz * (laneHalfWidth * u1);
 
-        const b0x = b.x + nb.rx * (RC_TRACK_HALF_WIDTH * u0);
-        const b0z = b.z + nb.rz * (RC_TRACK_HALF_WIDTH * u0);
-        const b1x = b.x + nb.rx * (RC_TRACK_HALF_WIDTH * u1);
-        const b1z = b.z + nb.rz * (RC_TRACK_HALF_WIDTH * u1);
+        const b0x = b.x + nb.rx * (laneHalfWidth * u0);
+        const b0z = b.z + nb.rz * (laneHalfWidth * u0);
+        const b1x = b.x + nb.rx * (laneHalfWidth * u1);
+        const b1z = b.z + nb.rz * (laneHalfWidth * u1);
 
-        const a0y = builtMap.getGroundHeightAt(a0x, a0z) + ROAD_LIFT;
-        const a1y = builtMap.getGroundHeightAt(a1x, a1z) + ROAD_LIFT;
-        const b0y = builtMap.getGroundHeightAt(b0x, b0z) + ROAD_LIFT;
-        const b1y = builtMap.getGroundHeightAt(b1x, b1z) + ROAD_LIFT;
+        const a0y = builtMap.getGroundHeightAt(a0x, a0z) + roadLift;
+        const a1y = builtMap.getGroundHeightAt(a1x, a1z) + roadLift;
+        const b0y = builtMap.getGroundHeightAt(b0x, b0z) + roadLift;
+        const b1y = builtMap.getGroundHeightAt(b1x, b1z) + roadLift;
 
         pushVert(a0x, a0y, a0z, col);
         pushVert(a1x, a1y, a1z, col);
@@ -424,9 +289,9 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
         const idx = i % n;
         const curr = waypoints[idx];
         const norm = normals[idx];
-        const px = curr.x + norm.rx * (RC_TRACK_HALF_WIDTH - 0.14) * side;
-        const pz = curr.z + norm.rz * (RC_TRACK_HALF_WIDTH - 0.14) * side;
-        const py = builtMap.getGroundHeightAt(px, pz) + ROAD_LIFT + 0.018;
+        const px = curr.x + norm.rx * (laneHalfWidth - 0.14) * side;
+        const pz = curr.z + norm.rz * (laneHalfWidth - 0.14) * side;
+        const py = builtMap.getGroundHeightAt(px, pz) + roadLift + 0.018;
         pts.push(new THREE.Vector3(px, py, pz));
       }
       const geo = new THREE.BufferGeometry().setFromPoints(pts);
@@ -436,7 +301,7 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
     }
   }
 
-  // 3. Low 3D Alternating Red-and-White Racing Kerbs hugging both sides of the road (1 draw call!)
+  // 3. Low 3D Alternating Red-and-White Racing Kerbs hugging both sides of the road (1 draw call)
   {
     const kerbPositions: number[] = [];
     const kerbColors: number[] = [];
@@ -446,8 +311,8 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
 
     let vCursor = 0;
     for (const side of [-1, 1] as const) {
-      const innerOff = RC_TRACK_HALF_WIDTH * side;
-      const outerOff = (RC_TRACK_HALF_WIDTH + KERB_WIDTH) * side;
+      const innerOff = laneHalfWidth * side;
+      const outerOff = (laneHalfWidth + KERB_WIDTH) * side;
 
       for (let i = 0; i < n; i++) {
         const a = waypoints[i];
@@ -465,10 +330,10 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
         const bxOut = b.x + nb.rx * outerOff;
         const bzOut = b.z + nb.rz * outerOff;
 
-        const ayIn = builtMap.getGroundHeightAt(axIn, azIn) + ROAD_LIFT;
-        const ayOut = builtMap.getGroundHeightAt(axOut, azOut) + ROAD_LIFT;
-        const byIn = builtMap.getGroundHeightAt(bxIn, bzIn) + ROAD_LIFT;
-        const byOut = builtMap.getGroundHeightAt(bxOut, bzOut) + ROAD_LIFT;
+        const ayIn = builtMap.getGroundHeightAt(axIn, azIn) + roadLift;
+        const ayOut = builtMap.getGroundHeightAt(axOut, azOut) + roadLift;
+        const byIn = builtMap.getGroundHeightAt(bxIn, bzIn) + roadLift;
+        const byOut = builtMap.getGroundHeightAt(bxOut, bzOut) + roadLift;
 
         const col = i % 2 === 0 ? redCol : whiteCol;
 
@@ -489,11 +354,9 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
         vCursor += 6;
 
         if (side === 1) {
-          // Right kerb
           kerbIndices.push(v0 + 0, v0 + 1, v0 + 2, v0 + 1, v0 + 3, v0 + 2);
           kerbIndices.push(v0 + 1, v0 + 4, v0 + 3, v0 + 4, v0 + 5, v0 + 3);
         } else {
-          // Left kerb (flip winding so normals face +Y and outward)
           kerbIndices.push(v0 + 0, v0 + 2, v0 + 1, v0 + 1, v0 + 2, v0 + 3);
           kerbIndices.push(v0 + 1, v0 + 3, v0 + 4, v0 + 4, v0 + 3, v0 + 5);
         }
@@ -520,7 +383,7 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
     disposables.push(kerbGeo, kerbMat);
   }
 
-  // 4. RC-Scaled Orange Witch's Hats (Traffic Cones) along the outside of the kerbs!
+  // 4. RC-Scaled Orange Witch's Hats along the outside of kerbs (skipping inner cones at shortcut gaps)
   {
     const { baseGeo, coneGeo, bandGeo } = createWitchHatConeTemplate();
     const baseMat = new THREE.MeshStandardMaterial({ color: "#1E293B", flatShading: true, roughness: 0.85 });
@@ -528,13 +391,15 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
     const bandMat = new THREE.MeshStandardMaterial({ color: "#F8FAFC", flatShading: true, roughness: 0.45 });
 
     const conePositions: Array<[number, number, number]> = [];
-    const coneStride = 3; // Every ~6.3m so corners read clearly at RC height!
+    const coneStride = 3; // Every ~6.3m so corners read clearly at RC height
     for (let i = 0; i < n; i += coneStride) {
       const curr = waypoints[i];
       const norm = normals[i];
       for (const side of [-1, 1] as const) {
-        const cx = curr.x + norm.rx * CONE_OFFSET * side;
-        const cz = curr.z + norm.rz * CONE_OFFSET * side;
+        // Skip inner edge cones across deliberate shortcut openings
+        if (side === 1 && shortcutConeGapIndices.has(i)) continue;
+        const cx = curr.x + norm.rx * coneOffset * side;
+        const cz = curr.z + norm.rz * coneOffset * side;
         if (builtMap.getSurfaceAt(cx, cz) === "water_oob") continue;
         const cy = builtMap.getGroundHeightAt(cx, cz);
         conePositions.push([cx, cy, cz]);
@@ -564,14 +429,57 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
     disposables.push(baseGeo, coneGeo, bandGeo, baseMat, coneMat, bandMat);
   }
 
-  // 5. RC-Scaled Checkered Start / Finish Gantry Arch + Full-Width Checkered Strip at Checkpoint 0
+  // 5. Bright-Yellow Angled Chevron Signpost Markers flanking each shortcut entry gateway (1 draw call)
+  {
+    const gapSpans = extractContiguousGapSpans(shortcutConeGapIndices, n);
+    const signParts: THREE.BufferGeometry[] = [];
+    const signOffset = coneOffset + 0.08;
+
+    // Even spans in shortcutConeGapIndices are shortcut entries (odd spans are exits)
+    for (let s = 0; s < gapSpans.length; s += 2) {
+      const span = gapSpans[s];
+      const flankIndices = [(span.startIdx - 1 + n) % n, (span.endIdx + 1) % n];
+      for (const wpIdx of flankIndices) {
+        const wp = waypoints[wpIdx];
+        const norm = normals[wpIdx];
+        const sx = wp.x + norm.rx * signOffset;
+        const sz = wp.z + norm.rz * signOffset;
+        if (builtMap.getSurfaceAt(sx, sz) === "water_oob") continue;
+        const sy = builtMap.getGroundHeightAt(sx, sz);
+        signParts.push(
+          ...buildShortcutChevronSignpostParts(sx, sy, sz, norm.fx, norm.fz, 1)
+        );
+      }
+    }
+
+    if (signParts.length > 0) {
+      const mergedSignGeo = mergeGeometries(signParts, false);
+      for (const part of signParts) part.dispose();
+      if (mergedSignGeo) {
+        const signMat = new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          flatShading: true,
+          roughness: 0.48,
+          metalness: 0.06,
+        });
+        const signMesh = new THREE.Mesh(mergedSignGeo, signMat);
+        signMesh.name = "belvoir_shortcut_signposts";
+        signMesh.castShadow = true;
+        signMesh.receiveShadow = true;
+        overlayGroup.add(signMesh);
+        disposables.push(mergedSignGeo, signMat);
+      }
+    }
+  }
+
+  // 6. RC-Scaled Checkered Start / Finish Gantry Arch + Full-Width Checkered Strip at Checkpoint 0
   if (cp0) {
     const archGroup = new THREE.Group();
     const archYaw = Math.atan2(-cp0.forward.x, -cp0.forward.z);
-    archGroup.position.set(cp0.center.x, cp0.center.y + ROAD_LIFT, cp0.center.z);
+    archGroup.position.set(cp0.center.x, cp0.center.y + roadLift, cp0.center.z);
     archGroup.rotation.y = archYaw;
 
-    const spanHalf = RC_TRACK_HALF_WIDTH + KERB_WIDTH + 0.15;
+    const spanHalf = laneHalfWidth + KERB_WIDTH + 0.15;
     const pillarGeo = new THREE.BoxGeometry(0.24, 2.05, 0.24);
     const pillarMat = new THREE.MeshStandardMaterial({ color: "#E11D48", flatShading: true, roughness: 0.55 });
     const bannerTex = createCheckeredBannerTexture();
@@ -592,14 +500,14 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
     overlayGroup.add(archGroup);
 
     // Full-width checkered Start/Finish strip conforming cleanly above the dark tarmac
-    const stripGeo = new THREE.PlaneGeometry(RC_TRACK_HALF_WIDTH * 2 - 0.16, 1.15, 8, 2);
+    const stripGeo = new THREE.PlaneGeometry(laneHalfWidth * 2 - 0.16, 1.15, 8, 2);
     stripGeo.rotateX(-Math.PI / 2);
     stripGeo.rotateY(archYaw);
     const sp = stripGeo.getAttribute("position") as THREE.BufferAttribute;
     for (let i = 0; i < sp.count; i++) {
       const wx = cp0.center.x + sp.getX(i);
       const wz = cp0.center.z + sp.getZ(i);
-      const wy = builtMap.getGroundHeightAt(wx, wz) + ROAD_LIFT + 0.022;
+      const wy = builtMap.getGroundHeightAt(wx, wz) + roadLift + 0.022;
       sp.setXYZ(i, wx, wy, wz);
     }
     sp.needsUpdate = true;
@@ -619,25 +527,47 @@ export function createBelvoirPlayableWorld(): BelvoirPlayableWorld {
     disposables.push(pillarGeo, pillarMat, bannerTex, bannerGeo, bannerMat, stripGeo, stripMat);
   }
 
-  // 6. RC-Scaled Floating Spinning Hinged Aussie Esky '?' Item Crates
+  // 7. Instanced Floating Spinning Aussie Esky '?' Item Crates (3 draw calls total)
   const badgeTex = createEskyQuestionBadgeTexture();
   disposables.push(badgeTex);
+  const eskyRenderer = createEskyPadInstancedRenderer(
+    track.itemPads.map((pad) => ({
+      id: pad.id,
+      x: pad.position.x,
+      y: pad.position.y,
+      z: pad.position.z,
+    })),
+    0.34,
+    badgeTex
+  );
+  overlayGroup.add(eskyRenderer.group);
   const itemCrateMeshes = new Map<string, THREE.Group>();
-  for (const pad of itemPads) {
-    const crate = createEskyCoolerMesh(badgeTex);
-    crate.scale.setScalar(0.34);
-    crate.userData.restScale = 0.34;
-    crate.position.set(pad.position.x, pad.position.y + 0.42, pad.position.z);
-    overlayGroup.add(crate);
-    itemCrateMeshes.set(pad.id, crate);
-  }
+
+  // 8. Interactive Track Features (Ramps, Boost Strips, Static & Dynamic Hazards)
+  const trackFeatures = createTrackFeatureVisuals(
+    worldData.track,
+    (x, z) => worldData.getHeightAt(x, z)
+  );
+  overlayGroup.add(trackFeatures.group);
 
   return {
     builtMap,
     worldData,
     overlayGroup,
+    eskyRenderer,
+    trackFeatures,
     itemCrateMeshes,
+    setPadAvailable(padId: string, available: boolean) {
+      eskyRenderer.setPadVisible(padId, available);
+    },
+    update(elapsedSec: number, dt: number) {
+      builtMap.update(elapsedSec);
+      eskyRenderer.update(elapsedSec);
+      trackFeatures.update(elapsedSec, dt);
+    },
     dispose() {
+      eskyRenderer.dispose();
+      trackFeatures.dispose();
       builtMap.dispose();
       for (const d of disposables) d.dispose();
     },

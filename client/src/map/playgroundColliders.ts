@@ -8,7 +8,8 @@
  */
 
 import type { ColliderDef, SurfaceType } from "@dbr/shared";
-import { STAGE1_ROOFS, pointInPolygon, type Pt2 } from "./osmData";
+import { pointInPolygon, type Pt2 } from "./osmData";
+import { computeStage1TopologyCoords } from "./validateStage1Geometry";
 import { BOARDWALKS, sampleBaseTerrainHeight } from "./zones";
 
 export interface DriveableRamp {
@@ -38,33 +39,22 @@ export interface PlaygroundSurfaceSample {
   isSlide: boolean;
 }
 
-/** Build the list of all driveable elevated fort decks (matches playgroundStructures.ts exactly). */
+/** Build the list of all driveable elevated fort decks (matches playgroundStructures.ts 1-to-1 via shared Stage 1 topology). */
 function buildElevatedDecks(): ElevatedDeck[] {
-  const decks: ElevatedDeck[] = [];
-  for (const area of STAGE1_ROOFS) {
-    if (area.id === "way/1559432840") {
-      const g = sampleBaseTerrainHeight(-17.41, 8.23);
-      decks.push({ id: "deck_stage1_main", points: area.points, deckY: g + 1.25, surface: "boardwalk" });
-    } else if (area.id === "way/1559432841") {
-      const g = sampleBaseTerrainHeight(-17.03, -7.33);
-      decks.push({ id: "deck_stage1_log", points: area.points, deckY: g + 1.35, surface: "boardwalk" });
-    }
-  }
-  // Stage 1 Low Toddler Timber Fort (-6.5, 11.2), 3.0 x 2.6 m
-  {
-    const tx = -6.5, tz = 11.2, gy = sampleBaseTerrainHeight(tx, tz);
-    decks.push({
-      id: "deck_toddler_fort",
-      points: [
-        [tx - 1.55, tz - 1.35],
-        [tx + 1.55, tz - 1.35],
-        [tx + 1.55, tz + 1.35],
-        [tx - 1.55, tz + 1.35],
-      ],
-      deckY: gy + 0.9,
-      surface: "boardwalk",
-    });
-  }
+  const c = computeStage1TopologyCoords();
+  const decks: ElevatedDeck[] = [
+    // Stage 1 Main Arched Fort (`way/1559432840`, deckY = g + 1.55)
+    { id: "deck_stage1_main", points: c.mainFort.ring, deckY: c.mainFort.deckY, surface: "boardwalk" },
+    // Stage 1 4-Log Tower (`way/1559432841`, deckY = g + 1.50)
+    { id: "deck_stage1_log", points: c.logTower.ring, deckY: c.logTower.deckY, surface: "boardwalk" },
+    // Stage 1 4-Log Tower Integrated Flush East Balcony (deckY = g + 1.50, zero gap!)
+    { id: "deck_stage1_log_balcony", points: c.logEastBalcony.polygon, deckY: c.logEastBalcony.deckY, surface: "boardwalk" },
+    // Stage 1 Low Square Weathered Timber Deck Pad at foot of east steps (deckY = g + 0.16)
+    { id: "deck_stage1_log_low_pad", points: c.logLowTimberPad.polygon, deckY: c.logLowTimberPad.deckY, surface: "boardwalk" },
+    // Stage 1 Low Timber Toddler Fort + Bench (`(-4.25, -1.70)`, deckY = g + 0.86)
+    { id: "deck_toddler_fort", points: c.toddlerFort.polygon, deckY: c.toddlerFort.deckY, surface: "boardwalk" },
+  ];
+
   // South Multi-Bay Climber (-29.0, 29.0) — 3 decks + narrow connecting run so RC cars can traverse N-S!
   {
     const cx = -29.0, cz = 29.0, gy = sampleBaseTerrainHeight(cx, cz);
@@ -105,64 +95,111 @@ function buildElevatedDecks(): ElevatedDeck[] {
   return decks;
 }
 
-/** Build all driveable open slides & timber ramps (exact coordinates from playgroundStructures.ts). */
+/** Build all driveable open slides & timber ramps (exact 1-to-1 coordinates from shared Stage 1 topology). */
 function buildDriveableRamps(): DriveableRamp[] {
-  const gMain = sampleBaseTerrainHeight(-17.41, 8.23);
-  const gLog = sampleBaseTerrainHeight(-17.03, -7.33);
-  const gTod = sampleBaseTerrainHeight(-6.5, 11.2);
+  const c = computeStage1TopologyCoords();
   const gSouth = sampleBaseTerrainHeight(-29.0, 29.0);
 
   return [
-    // 1. Stage 1 Main Arched Fort — Sage Slide #1 (NE exit)
+    // 1. Stage 1 Main Arched Fort — Pale-Sage Cream Slide (North/NE exit)
     {
-      id: "slide_main_sage",
-      x1: -13.9, y1: gMain + 1.25, z1: 5.2,
-      x2: -10.8, y2: gMain + 0.06, z2: 3.6,
-      width: 0.96, isSlide: true, surface: "path_paved",
+      id: "slide_main_cream",
+      x1: c.mainFort.creamSlideStart.x,
+      y1: c.mainFort.creamSlideStart.y,
+      z1: c.mainFort.creamSlideStart.z,
+      x2: c.mainFort.creamSlideEnd.x,
+      y2: c.mainFort.creamSlideEnd.y,
+      z2: c.mainFort.creamSlideEnd.z,
+      width: 0.88,
+      isSlide: true,
+      surface: "path_paved",
     },
-    // 2. Stage 1 Main Arched Fort — Silver Slide #2 (SE exit)
+    // 2. Stage 1 Main Arched Fort — Internal Black Steel-Framed Stairs
     {
-      id: "slide_main_silver",
-      x1: -14.8, y1: gMain + 1.25, z1: 12.6,
-      x2: -12.4, y2: gMain + 0.06, z2: 15.0,
-      width: 0.92, isSlide: true, surface: "path_paved",
+      id: "ramp_main_internal_stairs",
+      x1: c.mainFort.internalStairTop.x,
+      y1: c.mainFort.internalStairTop.y,
+      z1: c.mainFort.internalStairTop.z,
+      x2: c.mainFort.internalStairBot.x,
+      y2: c.mainFort.internalStairBot.y,
+      z2: c.mainFort.internalStairBot.z,
+      width: 1.12,
+      isSlide: false,
+      surface: "boardwalk",
     },
-    // 3. Stage 1 Log Tower — Sage Slide #3 (NE exit)
+    // 3. Stage 1 4-Log Tower — SE-facing Double-Wave Dark Forest-Green Slide
     {
       id: "slide_log_sage",
-      x1: -15.4, y1: gLog + 1.35, z1: -7.2,
-      x2: -12.6, y2: gLog + 0.06, z2: -9.2,
-      width: 0.92, isSlide: true, surface: "path_paved",
+      x1: c.logTower.slideStart.x,
+      y1: c.logTower.slideStart.y,
+      z1: c.logTower.slideStart.z,
+      x2: c.logTower.slideEnd.x,
+      y2: c.logTower.slideEnd.y,
+      z2: c.logTower.slideEnd.z,
+      width: 1.85,
+      isSlide: true,
+      surface: "path_paved",
     },
-    // 4. Stage 1 Log Tower — Wide Timber Stair-Ramp (SE access)
+    // 4. Stage 1 4-Log Tower — Sloped East Timber Walkway (balcony -> mid-landing)
     {
       id: "ramp_log_stairs",
-      x1: -15.2, y1: gLog + 1.35, z1: -5.6,
-      x2: -12.2, y2: gLog + 0.05, z2: -4.4,
-      width: 1.40, isSlide: false, surface: "boardwalk",
+      x1: c.logEastStairs.centerTop.x,
+      y1: c.logEastStairs.centerTop.y,
+      z1: c.logEastStairs.centerTop.z,
+      x2: c.logEastStairs.centerMid.x,
+      y2: c.logEastStairs.centerMid.y,
+      z2: c.logEastStairs.centerMid.z,
+      width: c.logEastStairs.width,
+      isSlide: false,
+      surface: "boardwalk",
     },
-    // 5. Stage 1 Toddler Timber Fort — Bright Yellow Slide #4 (West exit)
+    // 5. Stage 1 4-Log Tower — 4 Solid East Timber Steps (mid-landing -> low timber deck pad)
+    {
+      id: "ramp_log_steps",
+      x1: c.logEastStairs.centerMid.x,
+      y1: c.logEastStairs.centerMid.y,
+      z1: c.logEastStairs.centerMid.z,
+      x2: c.logEastStairs.centerBot.x,
+      y2: c.logEastStairs.centerBot.y,
+      z2: c.logEastStairs.centerBot.z,
+      width: c.logEastStairs.width,
+      isSlide: false,
+      surface: "boardwalk",
+    },
+    // 6. Stage 1 Toddler Timber Fort — Bright Yellow Curved Slide (West exit)
     {
       id: "slide_toddler_yellow",
-      x1: -7.95, y1: gTod + 0.90, z1: 11.35,
-      x2: -10.05, y2: gTod + 0.05, z2: 11.35,
-      width: 0.80, isSlide: true, surface: "path_paved",
+      x1: c.toddlerFort.slideStart.x,
+      y1: c.toddlerFort.slideStart.y,
+      z1: c.toddlerFort.slideStart.z,
+      x2: c.toddlerFort.slideEnd.x,
+      y2: c.toddlerFort.slideEnd.y,
+      z2: c.toddlerFort.slideEnd.z,
+      width: 0.65,
+      isSlide: true,
+      surface: "path_paved",
     },
-    // 6. Stage 1 Toddler Timber Fort — Rope-Handrail Timber Ramp (North entry)
+    // 7. Stage 1 Toddler Timber Fort — East Timber Access Steps
     {
-      id: "ramp_toddler_rope",
-      x1: -6.1, y1: gTod + 0.90, z1: 9.95,
-      x2: -6.1, y2: gTod + 0.04, z2: 7.75,
-      width: 1.15, isSlide: false, surface: "boardwalk",
+      id: "ramp_toddler_steps",
+      x1: c.toddlerFort.center[0] + c.toddlerFort.halfW,
+      y1: c.toddlerFort.deckY,
+      z1: c.toddlerFort.center[1] + 0.34,
+      x2: c.toddlerFort.center[0] + c.toddlerFort.halfW + 0.72,
+      y2: c.toddlerFort.baseG + 0.04,
+      z2: c.toddlerFort.center[1] + 0.34,
+      width: 0.88,
+      isSlide: false,
+      surface: "boardwalk",
     },
-    // 7. South Multi-Bay Climber — North Yellow Slide #5 (East exit)
+    // 8. South Multi-Bay Climber — North Yellow Slide #5 (East exit)
     {
       id: "slide_south_yellow",
       x1: -28.08, y1: gSouth + 1.30, z1: 23.5,
       x2: -26.05, y2: gSouth + 0.06, z2: 23.5,
       width: 0.88, isSlide: true, surface: "path_paved",
     },
-    // 8. South Multi-Bay Climber — Angled South Climbing Ramp (South entry)
+    // 9. South Multi-Bay Climber — Angled South Climbing Ramp (South entry)
     {
       id: "ramp_south_climber",
       x1: -29.0, y1: gSouth + 1.30, z1: 35.3,
@@ -172,63 +209,217 @@ function buildDriveableRamps(): DriveableRamp[] {
   ];
 }
 
-let cachedDecks: ElevatedDeck[] | null = null;
-let cachedRamps: DriveableRamp[] | null = null;
+interface Aabb2D {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+interface PrecomputedBoardwalk extends Aabb2D {
+  id: string;
+  points: Pt2[];
+  segDx: Float64Array;
+  segDz: Float64Array;
+  segLen: Float64Array;
+  segLenSq: Float64Array;
+  cumLen: Float64Array;
+  totalLen: number;
+  halfWSq: number;
+  deckY: number;
+  rampStartLen: number;
+  rampEndLen: number;
+}
+
+interface PrecomputedDeck extends Aabb2D {
+  deck: ElevatedDeck;
+}
+
+interface PrecomputedRamp extends Aabb2D {
+  ramp: DriveableRamp;
+  len: number;
+  ux: number;
+  uz: number;
+  halfWPad: number;
+}
+
+const PRECOMPUTED_DECKS_LIST: ElevatedDeck[] = buildElevatedDecks();
+const PRECOMPUTED_RAMPS_LIST: DriveableRamp[] = buildDriveableRamps();
+
+const PRECOMPUTED_BOARDWALKS: PrecomputedBoardwalk[] = [];
+const PRECOMPUTED_DECKS: PrecomputedDeck[] = [];
+const PRECOMPUTED_RAMPS: PrecomputedRamp[] = [];
+const PLAYGROUND_AABB: Aabb2D = {
+  minX: Infinity,
+  maxX: -Infinity,
+  minZ: Infinity,
+  maxZ: -Infinity,
+};
+
+function expandBounds(target: Aabb2D, minX: number, maxX: number, minZ: number, maxZ: number): void {
+  if (minX < target.minX) target.minX = minX;
+  if (maxX > target.maxX) target.maxX = maxX;
+  if (minZ < target.minZ) target.minZ = minZ;
+  if (maxZ > target.maxZ) target.maxZ = maxZ;
+}
+
+// Precompute all boardwalk segment lengths, cumulative arrays, and AABBs once at module init!
+for (const bw of BOARDWALKS) {
+  const pts = bw.points;
+  const segCount = Math.max(0, pts.length - 1);
+  const segDx = new Float64Array(segCount);
+  const segDz = new Float64Array(segCount);
+  const segLen = new Float64Array(segCount);
+  const segLenSq = new Float64Array(segCount);
+  const cumLen = new Float64Array(segCount + 1);
+  const halfW = bw.width * 0.5 + 0.12;
+  let totalLen = 0;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+
+  for (let i = 0; i < pts.length; i++) {
+    const px = pts[i][0];
+    const pz = pts[i][1];
+    if (px < minX) minX = px;
+    if (px > maxX) maxX = px;
+    if (pz < minZ) minZ = pz;
+    if (pz > maxZ) maxZ = pz;
+  }
+  for (let i = 0; i < segCount; i++) {
+    const dx = pts[i + 1][0] - pts[i][0];
+    const dz = pts[i + 1][1] - pts[i][1];
+    const l2 = dx * dx + dz * dz;
+    const l = Math.sqrt(l2);
+    segDx[i] = dx;
+    segDz[i] = dz;
+    segLen[i] = l;
+    segLenSq[i] = l2 || 1e-6;
+    totalLen += l;
+    cumLen[i + 1] = totalLen;
+  }
+
+  minX -= halfW;
+  maxX += halfW;
+  minZ -= halfW;
+  maxZ += halfW;
+
+  const rampStartLen = bw.id === "way/1559432849" ? 0 : bw.rampLength;
+  const rampEndLen = bw.id === "way/1082448472" || bw.id === "way/1559432849" ? 0 : bw.rampLength;
+
+  PRECOMPUTED_BOARDWALKS.push({
+    id: bw.id,
+    points: pts,
+    segDx,
+    segDz,
+    segLen,
+    segLenSq,
+    cumLen,
+    totalLen,
+    halfWSq: halfW * halfW,
+    deckY: bw.deckY,
+    rampStartLen,
+    rampEndLen,
+    minX,
+    maxX,
+    minZ,
+    maxZ,
+  });
+  expandBounds(PLAYGROUND_AABB, minX, maxX, minZ, maxZ);
+}
+
+for (const deck of PRECOMPUTED_DECKS_LIST) {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (let i = 0; i < deck.points.length; i++) {
+    const px = deck.points[i][0];
+    const pz = deck.points[i][1];
+    if (px < minX) minX = px;
+    if (px > maxX) maxX = px;
+    if (pz < minZ) minZ = pz;
+    if (pz > maxZ) maxZ = pz;
+  }
+  PRECOMPUTED_DECKS.push({ deck, minX, maxX, minZ, maxZ });
+  expandBounds(PLAYGROUND_AABB, minX, maxX, minZ, maxZ);
+}
+
+for (const ramp of PRECOMPUTED_RAMPS_LIST) {
+  const dx = ramp.x2 - ramp.x1;
+  const dz = ramp.z2 - ramp.z1;
+  const len = Math.hypot(dx, dz) || 1;
+  const ux = dx / len;
+  const uz = dz / len;
+  const halfWPad = ramp.width * 0.5 + 0.15;
+  const pad = halfWPad + 0.5;
+  const minX = Math.min(ramp.x1, ramp.x2) - pad;
+  const maxX = Math.max(ramp.x1, ramp.x2) + pad;
+  const minZ = Math.min(ramp.z1, ramp.z2) - pad;
+  const maxZ = Math.max(ramp.z1, ramp.z2) + pad;
+  PRECOMPUTED_RAMPS.push({ ramp, len, ux, uz, halfWPad, minX, maxX, minZ, maxZ });
+  expandBounds(PLAYGROUND_AABB, minX, maxX, minZ, maxZ);
+}
 
 export function getPlaygroundDecks(): readonly ElevatedDeck[] {
-  if (!cachedDecks) cachedDecks = buildElevatedDecks();
-  return cachedDecks;
+  return PRECOMPUTED_DECKS_LIST;
 }
 
 export function getPlaygroundRamps(): readonly DriveableRamp[] {
-  if (!cachedRamps) cachedRamps = buildDriveableRamps();
-  return cachedRamps;
+  return PRECOMPUTED_RAMPS_LIST;
 }
 
-/** Exact boardwalk elevation matching playgroundStructures.ts (including flush south join on way/1082448472). */
-function sampleExactBoardwalk(x: number, z: number): { on: boolean; y: number } {
-  let on = false;
-  let bestY = -999;
+/**
+ * Exact boardwalk elevation matching playgroundStructures.ts (including flush bridge on way/1559432849
+ * at 1.48 m and flush south join on way/1082448472). Zero allocations per call!
+ */
+function sampleExactBoardwalk(x: number, z: number): number {
+  let bestY = -Infinity;
 
-  for (const bw of BOARDWALKS) {
+  for (let b = 0; b < PRECOMPUTED_BOARDWALKS.length; b++) {
+    const bw = PRECOMPUTED_BOARDWALKS[b];
+    if (x < bw.minX || x > bw.maxX || z < bw.minZ || z > bw.maxZ) continue;
+
     const pts = bw.points;
-    let totalLen = 0;
-    const cum: number[] = [0];
-    for (let i = 0; i < pts.length - 1; i++) {
-      totalLen += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
-      cum.push(totalLen);
-    }
-    const halfW = bw.width * 0.5 + 0.12;
-    const rampEndLen = bw.id === "way/1082448472" ? 0 : bw.rampLength;
-
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [ax, az] = pts[i];
-      const [bx, bz] = pts[i + 1];
-      const dx = bx - ax;
-      const dz = bz - az;
-      const l2 = dx * dx + dz * dz || 1e-6;
-      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+    const segCount = bw.segDx.length;
+    for (let i = 0; i < segCount; i++) {
+      const ax = pts[i][0];
+      const az = pts[i][1];
+      const dx = bw.segDx[i];
+      const dz = bw.segDz[i];
+      let t = ((x - ax) * dx + (z - az) * dz) / bw.segLenSq[i];
+      if (t < 0) t = 0;
+      else if (t > 1) t = 1;
       const px = ax + dx * t;
       const pz = az + dz * t;
-      const dist = Math.hypot(x - px, z - pz);
-      if (dist <= halfW) {
-        const s = cum[i] + Math.sqrt(l2) * t;
+      const ox = x - px;
+      const oz = z - pz;
+      if (ox * ox + oz * oz <= bw.halfWSq) {
+        const s = bw.cumLen[i] + bw.segLen[i] * t;
         let f = 1;
-        if (bw.rampLength > 0 && s < bw.rampLength) f = Math.min(f, s / bw.rampLength);
-        if (rampEndLen > 0 && totalLen - s < rampEndLen) f = Math.min(f, (totalLen - s) / rampEndLen);
+        if (bw.rampStartLen > 0 && s < bw.rampStartLen) {
+          const rf = s / bw.rampStartLen;
+          if (rf < f) f = rf;
+        }
+        if (bw.rampEndLen > 0 && bw.totalLen - s < bw.rampEndLen) {
+          const rf = (bw.totalLen - s) / bw.rampEndLen;
+          if (rf < f) f = rf;
+        }
         const y = sampleBaseTerrainHeight(px, pz) + 0.06 + (bw.deckY - 0.06) * f;
         if (y > bestY) {
           bestY = y;
-          on = true;
         }
       }
     }
   }
-  return { on, y: bestY };
+  return bestY;
 }
 
 /**
  * High-precision multi-level playground elevation query (raw unscaled meters).
+ * Uses precomputed outer playground AABB for O(1) early-out outside the playground
+ * and allocates ZERO arrays per call.
  * When `currentY` is provided, only snaps onto elevated decks/ramps within `+0.48 m` step-up
  * so cars driving UNDER elevated boardwalks/slides never teleport up onto them!
  */
@@ -238,6 +429,17 @@ export function samplePlaygroundSurface(
   currentY?: number
 ): PlaygroundSurfaceSample {
   const baseY = sampleBaseTerrainHeight(x, z);
+
+  // O(1) early-out for cars anywhere outside the playground structures
+  if (
+    x < PLAYGROUND_AABB.minX ||
+    x > PLAYGROUND_AABB.maxX ||
+    z < PLAYGROUND_AABB.minZ ||
+    z > PLAYGROUND_AABB.maxZ
+  ) {
+    return { onStructure: false, y: baseY, surface: "grass", isSlide: false };
+  }
+
   const maxReachY = currentY !== undefined ? currentY + 0.48 : Infinity;
 
   let bestY = baseY;
@@ -246,16 +448,19 @@ export function samplePlaygroundSurface(
   let surface: SurfaceType = "grass";
 
   // 1. Check elevated boardwalks & creek bridge
-  const bw = sampleExactBoardwalk(x, z);
-  if (bw.on && bw.y <= maxReachY && bw.y > bestY) {
-    bestY = bw.y;
+  const bwY = sampleExactBoardwalk(x, z);
+  if (bwY > -Infinity && bwY <= maxReachY && bwY > bestY) {
+    bestY = bwY;
     onStructure = true;
     isSlide = false;
     surface = "boardwalk";
   }
 
   // 2. Check elevated fort & climber decks
-  for (const deck of getPlaygroundDecks()) {
+  for (let i = 0; i < PRECOMPUTED_DECKS.length; i++) {
+    const entry = PRECOMPUTED_DECKS[i];
+    if (x < entry.minX || x > entry.maxX || z < entry.minZ || z > entry.maxZ) continue;
+    const deck = entry.deck;
     if (deck.deckY <= maxReachY && deck.deckY > bestY && pointInPolygon(x, z, deck.points)) {
       bestY = deck.deckY;
       onStructure = true;
@@ -264,19 +469,21 @@ export function samplePlaygroundSurface(
     }
   }
 
-  // 3. Check all 5 open slides & 3 timber ramps (with generous smooth entry aprons at top & bottom)
-  for (const r of getPlaygroundRamps()) {
-    const dx = r.x2 - r.x1;
-    const dz = r.z2 - r.z1;
-    const len = Math.hypot(dx, dz) || 1;
-    const ux = dx / len;
-    const uz = dz / len;
-    const along = (x - r.x1) * ux + (z - r.z1) * uz;
-    if (along < -0.45 || along > len + 0.45) continue;
-    const lat = Math.abs(-(x - r.x1) * uz + (z - r.z1) * ux);
-    if (lat > r.width * 0.5 + 0.15) continue;
+  // 3. Check all open slides & timber ramps (with generous smooth entry aprons at top & bottom)
+  for (let i = 0; i < PRECOMPUTED_RAMPS.length; i++) {
+    const entry = PRECOMPUTED_RAMPS[i];
+    if (x < entry.minX || x > entry.maxX || z < entry.minZ || z > entry.maxZ) continue;
+    const r = entry.ramp;
+    const rx = x - r.x1;
+    const rz = z - r.z1;
+    const along = rx * entry.ux + rz * entry.uz;
+    if (along < -0.45 || along > entry.len + 0.45) continue;
+    const lat = Math.abs(-rx * entry.uz + rz * entry.ux);
+    if (lat > entry.halfWPad) continue;
 
-    const t = Math.max(0, Math.min(1, along / len));
+    let t = along / entry.len;
+    if (t < 0) t = 0;
+    else if (t > 1) t = 1;
     const ry = r.y1 + (r.y2 - r.y1) * t;
     if (ry <= maxReachY && ry > bestY) {
       bestY = ry;
@@ -381,101 +588,123 @@ export function buildPlaygroundColliders(ws: number): ColliderDef[] {
     });
   };
 
-  // 1. Stage 1 Forts: elevation-aware ground walls + open-portal deck railings!
-  for (const area of STAGE1_ROOFS) {
-    const pts = area.points;
-    if (pts.length < 4) continue;
-    if (area.id === "way/1559432840") {
-      // Main Arched Fort (deckY = 1.25m): corner posts + ground under-deck cubby + deck railings with 3 open portals!
-      const g = sampleBaseTerrainHeight(-17.41, 8.23);
-      const deckY = g + 1.25;
-      for (let i = 0; i < pts.length - 1; i++) {
-        // Omit corner post #1 (-13.37, 5.42) from collision so Sage Slide #1 stays 100% snag-free both UP & DOWN!
-        if (i === 1) continue;
-        addCircle(`fort_main_post_${i}`, pts[i][0], pts[i][1], 0.22, 3.6, "pole", g - 0.5, g + 3.8);
-      }
-      // Ground-level under-deck cubby core (only blocks at ground level y < deckY - 0.2!)
-      addCircle("fort_main_underdeck", -17.1, 8.8, 1.85, 1.1, "playground", g - 0.5, deckY - 0.2);
+  // 1. Stage 1 Forts: elevation-aware ground walls + open-portal deck railings (1-to-1 with shared Stage 1 topology!)
+  const c = computeStage1TopologyCoords();
 
-      // Deck-level railings with wide open portals for Boardwalk + Sage Slide #1 + Silver Slide #2
-      const portals = [
-        { x: -19.8, z: 8.1, halfGap: 1.85 }, // Main boardwalk entry
-        { x: -13.9, z: 5.2, halfGap: 1.05 }, // Sage slide #1 top
-        { x: -14.8, z: 12.6, halfGap: 1.05 }, // Silver slide #2 top
-      ];
-      for (let i = 0; i < pts.length - 1; i++) {
-        pushWallWithPortals(
-          out,
-          `fort_main_rail_${i}`,
-          pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1],
-          portals, 0.18, 0.9, deckY - 0.12, deckY + 1.4, "rail", ws
-        );
-      }
-    } else if (area.id === "way/1559432841") {
-      // Log Tower (deckY = 1.35m): 4 corner posts + ground core + deck railings with portals for Stairs + Slide #3
-      const g = sampleBaseTerrainHeight(-17.03, -7.33);
-      const deckY = g + 1.35;
-      for (let i = 0; i < pts.length - 1; i++) {
-        // Omit post #1 (-14.87, -8.0) from collision so Sage Slide #3 stays 100% snag-free both UP & DOWN!
-        if (i === 1) continue;
-        addCircle(`fort_log_post_${i}`, pts[i][0], pts[i][1], 0.20, 3.9, "pole", g - 0.5, g + 4.1);
-      }
-      addCircle("fort_log_underdeck", -17.0, -7.3, 1.15, 1.15, "playground", g - 0.5, deckY - 0.2);
-      const portals = [
-        { x: -15.2, z: -5.6, halfGap: 1.10 }, // Timber stair-ramp entry
-        { x: -15.4, z: -7.2, halfGap: 1.10 }, // Sage slide #3 top
-      ];
-      for (let i = 0; i < pts.length - 1; i++) {
-        pushWallWithPortals(
-          out,
-          `fort_log_rail_${i}`,
-          pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1],
-          portals, 0.18, 0.9, deckY - 0.12, deckY + 1.4, "rail", ws
-        );
-      }
-    } else if (area.id === "way/1559432844") {
-      // NW Shelter: open drive-through shelter with 4 solid corner timber posts!
-      const g = sampleBaseTerrainHeight(-7.55, -22.08);
-      for (let i = 0; i < pts.length - 1; i++) {
-        addCircle(`nw_shelter_post_${i}`, pts[i][0], pts[i][1], 0.24, 3.2, "pole", g - 0.5, g + 3.4);
-      }
+  // 1a. Main Arched Fort (`way/1559432840`, deckY = g + 1.55m)
+  {
+    const mf = c.mainFort;
+    const g = mf.baseG;
+    const deckY = mf.deckY;
+    for (const col of mf.colSpecs) {
+      addCircle(col.id, col.pt[0], col.pt[1], 0.20, col.topY - g, "pole", g - 0.5, col.topY);
+    }
+    const portals = [
+      { x: mf.westDoorMid[0], z: mf.westDoorMid[1], halfGap: 1.35 },
+      { x: mf.creamSlideStart.x, z: mf.creamSlideStart.z, halfGap: 0.90 },
+      {
+        x: (mf.climbWallStart.x + mf.climbWallEnd.x) * 0.5,
+        z: (mf.climbWallStart.z + mf.climbWallEnd.z) * 0.5,
+        halfGap: 1.05,
+      },
+    ];
+    for (let i = 0; i < 4; i++) {
+      const a = mf.ring[i];
+      const b = mf.ring[(i + 1) % 4];
+      pushWallWithPortals(
+        out,
+        `fort_main_rail_${i}`,
+        a[0], a[1], b[0], b[1],
+        portals, 0.18, 1.04, deckY - 0.12, deckY + 1.4, "rail", ws
+      );
     }
   }
 
-  // 2. Stage 1 Low Toddler Timber Fort (-6.5, 11.2, deckY = 0.90m)
+  // 1b. 4-Log-Post Tower (`way/1559432841`) + Integrated Flush East Balcony + Sloped East Stairs (`deckY = g + 1.50m`)
   {
-    const tx = -6.5, tz = 11.2, gy = sampleBaseTerrainHeight(tx, tz);
-    const deckY = gy + 0.9;
-    const corners: Pt2[] = [
-      [tx - 1.48, tz - 1.28],
-      [tx + 1.48, tz - 1.28],
-      [tx + 1.48, tz + 1.28],
-      [tx - 1.48, tz + 1.28],
-    ];
-    // Solid ground-level walls (leave open ramp portal on North wall i===0 so cars climb UP ramp_toddler_rope cleanly!)
-    const toddlerRampPortals = [{ x: -6.1, z: tz - 1.28, halfGap: 0.82 }];
+    const lt = c.logTower;
+    const bal = c.logEastBalcony;
+    const st = c.logEastStairs;
+    const g = lt.baseG;
+    const deckY = lt.deckY;
+
     for (let i = 0; i < 4; i++) {
-      const a = corners[i], b = corners[(i + 1) % 4];
+      // Keep corner post #2 clear for double-wave slide and corner post #3 below deck for flush bridge!
+      if (i === 2) continue;
+      const postMaxY = i === 3 ? deckY - 0.20 : lt.logTopY;
+      addCircle(`fort_log_post_${i}`, lt.ring[i][0], lt.ring[i][1], 0.20, lt.logTopY - g, "pole", g - 0.5, postMaxY);
+    }
+    addCircle("fort_log_underdeck", lt.center[0], lt.center[1], 1.05, 1.25, "playground", g - 0.5, deckY - 0.2);
+
+    const logPortals = [
+      {
+        x: (lt.westDoorN.x + lt.westDoorS.x) * 0.5,
+        z: (lt.westDoorN.z + lt.westDoorS.z) * 0.5,
+        halfGap: 1.15,
+      },
+      { x: lt.slideStart.x, z: lt.slideStart.z, halfGap: 1.35 },
+    ];
+    for (let i = 0; i < 4; i++) {
+      // Edge 1->2 (East) is WIDE OPEN straight onto the Flush East Balcony!
+      if (i === 1) continue;
+      const a = lt.ring[i];
+      const b = lt.ring[(i + 1) % 4];
+      pushWallWithPortals(
+        out,
+        `fort_log_rail_${i}`,
+        a[0], a[1], b[0], b[1],
+        logPortals, 0.18, 0.98, deckY - 0.12, deckY + 1.4, "rail", ws
+      );
+    }
+
+    // Integrated Flush East Balcony outer railings (North b0->b1, East b1->b2 w/ stair portal, South b2->b3)
+    const balPortals = [{ x: st.centerTop.x, z: st.centerTop.z, halfGap: st.width * 0.5 + 0.12 }];
+    pushWallWithPortals(out, "fort_log_bal_n", bal.b0.x, bal.b0.z, bal.b1.x, bal.b1.z, [], 0.16, 1.02, deckY - 0.12, deckY + 1.35, "rail", ws);
+    pushWallWithPortals(out, "fort_log_bal_e", bal.b1.x, bal.b1.z, bal.b2.x, bal.b2.z, balPortals, 0.16, 1.02, deckY - 0.12, deckY + 1.35, "rail", ws);
+    pushWallWithPortals(out, "fort_log_bal_s", bal.b2.x, bal.b2.z, bal.b3.x, bal.b3.z, [], 0.16, 1.02, deckY - 0.12, deckY + 1.35, "rail", ws);
+    // East stair/walkway side guardrails
+    pushWallWithPortals(out, "fort_log_stair_rail_n", st.topL.x, st.topL.z, st.botL.x, st.botL.z, [], 0.14, 1.00, st.botL.y, deckY + 1.25, "rail", ws);
+    pushWallWithPortals(out, "fort_log_stair_rail_s", st.topR.x, st.topR.z, st.botR.x, st.botR.z, [], 0.14, 1.00, st.botR.y, deckY + 1.25, "rail", ws);
+  }
+
+  // 1c. NW Hipped Corrugated BBQ Shelter (`way/1559432844`)
+  {
+    const nw = c.nwShelter;
+    for (let i = 0; i < 4; i++) {
+      addCircle(`nw_shelter_post_${i}`, nw.ring[i][0], nw.ring[i][1], 0.24, nw.postTopY - nw.baseG, "pole", nw.baseG - 0.5, nw.postTopY);
+    }
+  }
+
+  // 2. Stage 1 Low Timber Toddler Fort + Integrated Bench (`(-4.25, -1.70)`, deckY = g + 0.86m)
+  {
+    const tf = c.toddlerFort;
+    const [tx, tz] = tf.center;
+    const gy = tf.baseG;
+    const deckY = tf.deckY;
+    const corners = tf.polygon;
+    const stepPortals = [{ x: tx + tf.halfW, z: tz + 0.34, halfGap: 0.52 }];
+    const slidePortals = [{ x: tf.slideStart.x, z: tf.slideStart.z, halfGap: 0.45 }];
+
+    // Solid sage corrugated base skirt on N, S, W (open east steps!)
+    for (let i = 0; i < 4; i++) {
+      const a = corners[i];
+      const b = corners[(i + 1) % 4];
       pushWallWithPortals(
         out,
         `toddler_base_${i}`,
         a[0], a[1], b[0], b[1],
-        i === 0 ? toddlerRampPortals : [],
-        0.22, 0.85, gy - 0.4, deckY - 0.16, "wall", ws
+        i === 1 ? stepPortals : [],
+        0.20, 0.82, gy - 0.4, deckY - 0.14, "wall", ws
       );
     }
-    // Upper railings on North (with open ramp portal at x=-6.1) & East sides
-    pushWallWithPortals(
-      out, "toddler_rail_n", corners[0][0], corners[0][1], corners[1][0], corners[1][1],
-      toddlerRampPortals, 0.16, 0.8, deckY - 0.1, deckY + 1.2, "rail", ws
-    );
-    pushWallWithPortals(
-      out, "toddler_rail_e", corners[1][0], corners[1][1], corners[2][0], corners[2][1],
-      [], 0.16, 0.8, deckY - 0.1, deckY + 1.2, "rail", ws
-    );
+    // Upper balustrades (N, S full; E open for steps; W open for yellow slide)
+    pushWallWithPortals(out, "toddler_rail_n", corners[0][0], corners[0][1], corners[1][0], corners[1][1], [], 0.14, 0.92, deckY - 0.1, deckY + 1.1, "rail", ws);
+    pushWallWithPortals(out, "toddler_rail_e", corners[1][0], corners[1][1], corners[2][0], corners[2][1], stepPortals, 0.14, 0.92, deckY - 0.1, deckY + 1.1, "rail", ws);
+    pushWallWithPortals(out, "toddler_rail_s", corners[2][0], corners[2][1], corners[3][0], corners[3][1], [], 0.14, 0.92, deckY - 0.1, deckY + 1.1, "rail", ws);
+    pushWallWithPortals(out, "toddler_rail_w", corners[3][0], corners[3][1], corners[0][0], corners[0][1], slidePortals, 0.14, 0.92, deckY - 0.1, deckY + 1.1, "rail", ws);
   }
 
-  // 3. Soft Slide Chute Guide Rails (keeps RC cars neatly inside the slide chute without blocking cars underneath!)
+  // 3. Soft Slide Chute Guide Rails (keeps RC cars neatly inside the slide chute without blocking entries/exits or adjacent ramps!)
   for (const r of getPlaygroundRamps()) {
     if (!r.isSlide) continue;
     const dx = r.x2 - r.x1;
@@ -484,14 +713,16 @@ export function buildPlaygroundColliders(ws: number): ColliderDef[] {
     const nx = -dz / len;
     const nz = dx / len;
     const offset = r.width * 0.5 + 0.22;
-    // Start guide rail slightly past top lip & stop before bottom exit so entry/exit stay super smooth
-    const s0 = 0.22;
-    const s1 = len - 0.28;
+    // Start guide rail past top entry apron & stop before bottom exit apron so entries/exits have zero blockers
+    const s0 = 0.28;
+    const s1 = len - 0.32;
     const ux = dx / len;
     const uz = dz / len;
     const minY = Math.min(r.y1, r.y2) + 0.14;
     const maxY = Math.max(r.y1, r.y2) + 0.75;
     for (const side of [-1, 1] as const) {
+      // Omit NE side rail on slide_log_sage so adjacent timber stair-ramp (ramp_log_stairs) stays 100% clear!
+      if (r.id === "slide_log_sage" && side === -1) continue;
       out.push({
         id: `${r.id}_rail_${side < 0 ? "l" : "r"}`,
         kind: "segment",
@@ -542,19 +773,13 @@ export function buildPlaygroundColliders(ws: number): ColliderDef[] {
     }
   }
 
-  // 6. Missing Medium Stage 1 Structures (Hammock Swing posts, 5 Leaf Canopy trunk poles, Curved Bench, Musical Chimes)
-  addCircle("stage1_hammock_post_w", -18.75, 16.5, 0.20, 2.25, "pole");
-  addCircle("stage1_hammock_post_e", -15.65, 16.5, 0.20, 2.25, "pole");
+  // 6. Medium Stage 1 Structures (Synced 1-to-1 with shared Stage 1 topology: Hammock posts, Drinking Fountain, 6 Leaf Canopy poles, Curved Bench, Musical Chimes)
+  addCircle("stage1_hammock_post_w", c.props.hammockP1[0], c.props.hammockP1[1], 0.18, 1.5, "pole");
+  addCircle("stage1_hammock_post_e", c.props.hammockP2[0], c.props.hammockP2[1], 0.18, 1.5, "pole");
+  addCircle("stage1_drinking_fountain", c.props.drinkingFountain[0], c.props.drinkingFountain[1], 0.22, 1.0, "prop");
 
-  const leafTrunks: Array<[string, number, number]> = [
-    ["stage1_leaf_trunk_0", -4.4, -16.2],
-    ["stage1_leaf_trunk_1", -4.7, -11.6],
-    ["stage1_leaf_trunk_2", -4.0, -7.2],
-    ["stage1_leaf_trunk_3", -0.2, -16.0],
-    ["stage1_leaf_trunk_4", 0.4, -11.4],
-  ];
-  for (const [id, lx, lz] of leafTrunks) {
-    addCircle(id, lx, lz, 0.22, 3.1, "pole");
+  for (const lc of c.props.leafCanopies) {
+    addCircle(`stage1_${lc.id}`, lc.x, lc.z, 0.20, lc.height, "pole");
   }
 
   // Curved timber-slat bench (-2.2, -16.8, rotY=0.35, length 3.4m)

@@ -99,6 +99,127 @@ export interface TrackBounds {
   maxZ: number;
 }
 
+export type PlayableTrackId = "belvoir" | "wodonga-cbd";
+
+export interface TrackCatalogEntry {
+  id: PlayableTrackId;
+  name: string;
+  locationLabel: string;
+  defaultLaps: number;
+  lengthMeters: number;
+  surfaceSummary: string;
+}
+
+export const TRACK_CATALOG: readonly TrackCatalogEntry[] = [
+  {
+    id: "belvoir",
+    name: "Belvoir Park Playground",
+    locationLabel: "Sumsion Gardens, Wodonga VIC",
+    defaultLaps: 3,
+    lengthMeters: 430,
+    surfaceSummary: "Bitumen straights, packed dirt rally sweep & loose sand split-lines",
+  },
+  {
+    id: "wodonga-cbd",
+    name: "Wodonga CBD Street Circuit",
+    locationLabel: "High St · Elgin Blvd · Hovell St · Lawrence St Roundabout, Wodonga VIC",
+    defaultLaps: 3,
+    lengthMeters: 1120,
+    surfaceSummary: "High-speed bitumen avenues, brick apexes & roundabout chicanes",
+  },
+] as const;
+
+export interface SpatialQuery {
+  getSurfaceAt(x: number, z: number, currentY?: number): SurfaceType;
+  getGroundHeightAt(x: number, z: number, currentY?: number): number;
+  getNearestRespawn(x: number, z: number): { position: Vec3; yaw: number };
+}
+
+export type TrackRampStyle =
+  | "timber_kicker"
+  | "tabletop"
+  | "roadworks_plate"
+  | "brick_wedge"
+  | "curb_hop";
+
+export interface TrackRampDef {
+  id: string;
+  x: number;
+  z: number;
+  dirX: number;
+  dirZ: number;
+  length: number;
+  width: number;
+  height: number;
+  launchAngleRad: number;
+  minLaunchVy: number;
+  maxLaunchVy: number;
+  minEntrySpeed: number;
+  style: TrackRampStyle;
+}
+
+export type BoostStripStyle = "chevron_pad" | "bus_lane" | "bike_lane" | "brick_apex";
+
+export interface BoostStripDef {
+  id: string;
+  x: number;
+  z: number;
+  dirX: number;
+  dirZ: number;
+  length: number;
+  width: number;
+  boostSec: number;
+  boostMult: number;
+  velocityKick: number;
+  cooldownSec: number;
+  style: BoostStripStyle;
+}
+
+export type StaticTrackHazardKind = "puddle" | "drain_grate" | "rumble_strip";
+
+export interface StaticTrackHazardDef {
+  id: string;
+  kind: StaticTrackHazardKind;
+  x: number;
+  z: number;
+  dirX: number;
+  dirZ: number;
+  length: number;
+  width: number;
+  speedMult: number;
+  gripMult: number;
+  cycleSec?: number;
+  activeFrac?: number;
+  phaseOffsetSec?: number;
+}
+
+export type DynamicTrackHazardKind =
+  | "duck_crossing"
+  | "sprinkler_sweep"
+  | "park_magpie"
+  | "bouncing_ball"
+  | "espresso_cart"
+  | "street_sweeper";
+
+export type DynamicTrackHazardImpact = "bump_slow" | "spinout_short" | "hydroplane";
+
+export interface DynamicTrackHazardDef {
+  id: string;
+  kind: DynamicTrackHazardKind;
+  x1: number;
+  z1: number;
+  x2: number;
+  z2: number;
+  periodSec: number;
+  phaseOffsetSec: number;
+  endPauseFrac?: number;
+  followerCount?: number;
+  followerSpacingSec?: number;
+  radius: number;
+  height: number;
+  impact: DynamicTrackHazardImpact;
+}
+
 export interface TrackDefinition {
   id: string;
   name: string;
@@ -115,4 +236,12 @@ export interface TrackDefinition {
   itemPads: ItemPadDef[];
   /** Lightweight 2D/2.5D static colliders for snappy, low-CPU arcade collisions. */
   colliders: ColliderDef[];
+  /** Optional jump ramps & tabletops layered onto the circuit. */
+  ramps?: TrackRampDef[];
+  /** Optional speed boost pads / painted express lanes. */
+  boostStrips?: BoostStripDef[];
+  /** Optional static road hazards (puddles, drain grates, rumble strips). */
+  staticHazards?: StaticTrackHazardDef[];
+  /** Optional deterministic moving environmental hazards. */
+  dynamicHazards?: DynamicTrackHazardDef[];
 }

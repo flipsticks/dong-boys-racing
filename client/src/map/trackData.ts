@@ -535,6 +535,16 @@ function buildScaledTrackAndQuery(scale?: Partial<ScaleOverrides>): {
 }
 
 /**
+ * Pure Node-safe combined track & spatial query builder (avoids duplicate init!).
+ */
+export function createBelvoirTrackAndQuery(scale?: Partial<ScaleOverrides>): {
+  track: TrackDefinition;
+  query: SpatialQuery;
+} {
+  return buildScaledTrackAndQuery(scale);
+}
+
+/**
  * Pure Node-safe track data export for the authoritative LAN server & gameplay engine.
  */
 export function createBelvoirTrackData(scale?: Partial<ScaleOverrides>): TrackDefinition {

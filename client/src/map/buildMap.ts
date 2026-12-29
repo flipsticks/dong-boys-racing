@@ -20,7 +20,7 @@ import {
 } from "./osmData";
 import { buildPlaygroundHeroStructures } from "./playgroundStructures";
 import { createDefaultPropProvider } from "./propProvider";
-import { createBelvoirTrackData, createSpatialQuery } from "./trackData";
+import { createBelvoirTrackAndQuery } from "./trackData";
 import type { BuiltMap, MapBuildOptions, PropId, PropProvider } from "./types";
 import {
   DRY_CREEK_PATH,
@@ -350,12 +350,56 @@ function countObjectStats(root: THREE.Object3D): {
   };
 }
 
+/** Build a 1-draw-call Australian summer sky dome (#3C96EE zenith -> #A9D9FA horizon). */
+function buildSummerSkyDome(worldScale: number): THREE.Mesh {
+  const radius = 320 * worldScale;
+  const geo = new THREE.SphereGeometry(radius, 24, 14);
+  const pos = geo.getAttribute("position") as THREE.BufferAttribute;
+  const colors = new Float32Array(pos.count * 3);
+
+  const cHorizon = new THREE.Color(0xa9d9fa);
+  const cMid = new THREE.Color(0x5eb2f4);
+  const cZenith = new THREE.Color(0x3c96ee);
+  const tmp = new THREE.Color();
+
+  for (let i = 0; i < pos.count; i++) {
+    const h = Math.max(0, Math.min(1, pos.getY(i) / radius));
+    if (h < 0.35) {
+      tmp.copy(cHorizon).lerp(cMid, h / 0.35);
+    } else {
+      tmp.copy(cMid).lerp(cZenith, (h - 0.35) / 0.65);
+    }
+    colors[i * 3] = tmp.r;
+    colors[i * 3 + 1] = tmp.g;
+    colors[i * 3 + 2] = tmp.b;
+  }
+  geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+
+  const mat = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+  });
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = "australian_summer_sky_dome";
+  mesh.position.set(-20 * worldScale, -12 * worldScale, 8 * worldScale);
+  mesh.renderOrder = -100;
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  return mesh;
+}
+
 export function buildBelvoirParkMap(options?: MapBuildOptions): BuiltMap {
   const scale: ScaleOverrides = { ...DEFAULT_SCALE_OVERRIDES, ...(options?.scale ?? {}) };
   const ws = scale.worldScale;
   const provider: PropProvider = options?.propProvider ?? createDefaultPropProvider();
   const showRaceLine = options?.showRaceLine ?? true;
   const clearRadius = options?.clearTrackCorridorRadius ?? 0;
+
+  // Build track & spatial query ONCE before referencing `track` (fixes duplicate init + TDZ!)
+  const { track, query } = createBelvoirTrackAndQuery(scale);
 
   const distToTrackCenterRaw = (rx: number, rz: number): number => {
     const wps = track.waypoints;
@@ -384,19 +428,22 @@ export function buildBelvoirParkMap(options?: MapBuildOptions): BuiltMap {
   const root = new THREE.Group();
   root.name = "belvoir_park_playground_map";
 
-  const track = createBelvoirTrackData(scale);
-  const query = createSpatialQuery(scale);
-
   // Track disposables cleanly
   const disposables: Array<{ dispose(): void }> = [];
+
+  // ── 0. Australian Summer Sky Dome (1 draw call) ────────────────────────────
+  const skyDome = buildSummerSkyDome(ws);
+  root.add(skyDome);
+  disposables.push(skyDome.geometry, skyDome.material as THREE.Material);
 
   // ── 1. Base Heightfield Terrain ────────────────────────────────────────────
   const terrainMesh = buildTerrainMesh(ws);
   root.add(terrainMesh);
   disposables.push(terrainMesh.geometry, terrainMesh.material as THREE.Material);
 
-  // ── 2. Belvoir Lagoon Water & Foam Shoreline Trim ──────────────────────────
+  // ── 2. Belvoir Lagoon Water (GPU vertex-shader shimmer!) & Foam Trim ───────
   const waterY = -0.35 * ws;
+  const waterUniforms = { uTime: { value: 0 } };
   const waterMat = new THREE.MeshStandardMaterial({
     color: PALETTE.lakeWater,
     flatShading: true,
@@ -404,10 +451,20 @@ export function buildBelvoirParkMap(options?: MapBuildOptions): BuiltMap {
     metalness: 0.05,
     side: THREE.DoubleSide,
   });
+  const rippleAmp = (0.045 * ws).toFixed(4);
+  waterMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = waterUniforms.uTime;
+    shader.vertexShader =
+      "uniform float uTime;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+         transformed.y += sin(uTime * 1.4 + transformed.x * 0.09 + transformed.z * 0.07) * ${rippleAmp};`
+      );
+  };
+  waterMat.customProgramCacheKey = () => `belvoir_water_shimmer_${rippleAmp}`;
   disposables.push(waterMat);
 
-  let waterMesh: THREE.Mesh | null = null;
-  let waterBasePositions: Float32Array | null = null;
   if (LAGOON_WATER.outer.length >= 3) {
     const outerShape = new THREE.Shape();
     outerShape.moveTo(LAGOON_WATER.outer[0][0], -LAGOON_WATER.outer[0][1]);
@@ -428,8 +485,7 @@ export function buildBelvoirParkMap(options?: MapBuildOptions): BuiltMap {
     wGeo.scale(ws, 1, ws);
     wGeo.translate(0, waterY, 0);
     wGeo.computeVertexNormals();
-    waterBasePositions = new Float32Array((wGeo.getAttribute("position") as THREE.BufferAttribute).array);
-    waterMesh = new THREE.Mesh(wGeo, waterMat);
+    const waterMesh = new THREE.Mesh(wGeo, waterMat);
     waterMesh.name = "belvoir_lagoon_water";
     waterMesh.receiveShadow = true;
     root.add(waterMesh);
@@ -484,8 +540,8 @@ export function buildBelvoirParkMap(options?: MapBuildOptions): BuiltMap {
   // ── 3. Merged Softfall / Bark / Rubber / Garden Pads (1 draw call) ─────────
   const padParts: THREE.BufferGeometry[] = [];
   for (const pad of SOFTFALL_PADS) {
-    // stage1_main_sand is painted directly into terrain vertices above so it never slices across curved ramps!
-    if (pad.id === "stage1_main_sand") continue;
+    // Stage 1 woodchip courtyard, rubber landing pads & turquoise zone are built in playgroundStructures.ts!
+    if (pad.id === "stage1_main_sand" || pad.id === "stage1_elbow_blue_pad") continue;
     const g = buildPolygonPadGeometry(pad.points, pad.lift + 0.018, pad.colorHex, ws);
     if (g) padParts.push(g);
   }
@@ -637,10 +693,10 @@ export function buildBelvoirParkMap(options?: MapBuildOptions): BuiltMap {
     disposables.push(mergedParks);
   }
 
-  // ── 6. Hero Playground Structures, Cables, Island Bridge & Mound Kerbs ─────
+  // ── 6. Hero Playground Structures (material-bucketed), Island Bridge & Kerbs ─
   const hero = buildPlaygroundHeroStructures(ws);
-  root.add(hero.structuresMesh, hero.cablesMesh);
-  disposables.push(...hero.disposables);
+  root.add(hero.group);
+  disposables.push(hero);
 
   const bridgeKerbParts: THREE.BufferGeometry[] = [];
   // South Lagoon Island Footbridge (way/293645791) smoothly meeting terrain at both abutments!
@@ -678,6 +734,26 @@ export function buildBelvoirParkMap(options?: MapBuildOptions): BuiltMap {
     }
   }
 
+  // Subtle vegetated grassy earth berm along far-left NW bank behind the NW gazebo
+  // so no flat strip of lagoon water peeks out at eye-level on the far-left horizon.
+  {
+    const bermLobes: Array<[number, number, number, number, number, number]> = [
+      [-26.5, -10.5, 4.6, 1.35, 3.8, 0x8ea85a],
+      [-22.5, -15.5, 5.2, 1.55, 4.0, 0x86a154],
+      [-17.8, -20.5, 5.6, 1.60, 4.2, 0x8ea85a],
+      [-12.8, -25.2, 5.8, 1.50, 4.2, 0x95af60],
+      [-7.2, -28.6, 5.4, 1.35, 3.8, 0x8ca658],
+    ];
+    for (const [bx, bz, rx, ry, rz, col] of bermLobes) {
+      if (clearRadius > 0 && distToTrackCenterRaw(bx, bz) < clearRadius + 2.5) continue;
+      const gy = Math.max(-0.2, sampleBaseTerrainHeight(bx, bz));
+      const g = new THREE.SphereGeometry(1, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.55);
+      g.scale(rx * ws, ry * ws, rz * ws);
+      g.translate(bx * ws, (gy - 0.12) * ws, bz * ws);
+      bridgeKerbParts.push(colorizeAndStripUV(g, col));
+    }
+  }
+
   if (bridgeKerbParts.length > 0) {
     const mergedBridgeKerbs = mergeGeometries(bridgeKerbParts, false)!;
     for (const p of bridgeKerbParts) p.dispose();
@@ -700,6 +776,12 @@ export function buildBelvoirParkMap(options?: MapBuildOptions): BuiltMap {
     const dz = f.z2 - f.z1;
     const len = Math.hypot(dx, dz);
     if (len < 0.4) continue;
+    // Skip legacy outer fence fragments overlapping Stage 1's new curved chain-link fence & turquoise zone
+    if (f.style !== "safety_low") {
+      const midX = (f.x1 + f.x2) * 0.5;
+      const midZ = (f.z1 + f.z2) * 0.5;
+      if (midX > -18.5 && midX < 12.5 && midZ > -7.5 && midZ < 11.0) continue;
+    }
     const segCount = Math.max(1, Math.round(len / 2.1));
     const yaw = Math.atan2(-dz, dx);
     for (let s = 0; s < segCount; s++) {
@@ -777,6 +859,45 @@ export function buildBelvoirParkMap(options?: MapBuildOptions): BuiltMap {
     bucket.tints.push(p.tintHex);
   }
 
+  // Background eucalyptus trees & lush bank shrubs screening the far-left horizon behind the NW gazebo
+  const nwHorizonTrees: Array<{
+    propId: PropId;
+    x: number;
+    z: number;
+    rotY: number;
+    sx: number;
+    sy: number;
+    sz: number;
+    tint?: number;
+  }> = [
+    { propId: "gum_tree", x: -27.2, z: -9.8, rotY: 0.4, sx: 1.25, sy: 1.32, sz: 1.25, tint: 0x6f9646 },
+    { propId: "deciduous_tree", x: -24.2, z: -13.8, rotY: 1.2, sx: 1.22, sy: 1.18, sz: 1.22, tint: 0x668e42 },
+    { propId: "gum_tree", x: -20.8, z: -18.2, rotY: 2.1, sx: 1.35, sy: 1.42, sz: 1.35, tint: 0x769c4c },
+    { propId: "deciduous_tree", x: -16.8, z: -22.8, rotY: 0.8, sx: 1.28, sy: 1.25, sz: 1.28, tint: 0x6b9244 },
+    { propId: "gum_tree", x: -12.6, z: -26.8, rotY: 2.7, sx: 1.32, sy: 1.38, sz: 1.32, tint: 0x73984a },
+    { propId: "deciduous_tree", x: -7.8, z: -29.2, rotY: 1.6, sx: 1.24, sy: 1.22, sz: 1.24, tint: 0x698f43 },
+    { propId: "bush_cluster", x: -25.8, z: -11.6, rotY: 0.5, sx: 2.1, sy: 1.75, sz: 2.1, tint: 0x5c843c },
+    { propId: "bush_cluster", x: -22.2, z: -16.0, rotY: 1.7, sx: 2.3, sy: 1.85, sz: 2.3, tint: 0x648c42 },
+    { propId: "bush_cluster", x: -18.4, z: -20.4, rotY: 2.4, sx: 2.4, sy: 1.9, sz: 2.4, tint: 0x5d853d },
+    { propId: "bush_cluster", x: -14.2, z: -24.6, rotY: 0.9, sx: 2.3, sy: 1.8, sz: 2.3, tint: 0x678f45 },
+    { propId: "bush_cluster", x: -9.8, z: -27.8, rotY: 2.9, sx: 2.2, sy: 1.7, sz: 2.2, tint: 0x60883f },
+  ];
+  for (const t of nwHorizonTrees) {
+    if (clearRadius > 0 && distToTrackCenterRaw(t.x, t.z) < clearRadius + 1.5) continue;
+    let bucket = buckets.get(t.propId);
+    if (!bucket) {
+      bucket = { matrices: [], tints: [] };
+      buckets.set(t.propId, bucket);
+    }
+    const y = Math.max(-0.1, sampleBaseTerrainHeight(t.x, t.z));
+    dummy.position.set(t.x * ws, y * ws, t.z * ws);
+    dummy.rotation.set(0, t.rotY, 0);
+    dummy.scale.set(t.sx * ws, t.sy * ws, t.sz * ws);
+    dummy.updateMatrix();
+    bucket.matrices.push(dummy.matrix.clone());
+    bucket.tints.push(t.tint);
+  }
+
   for (const [propId, bucket] of buckets.entries()) {
     addInstancedGroup(propId, bucket.matrices, bucket.tints, !noShadowProps.has(propId));
   }
@@ -825,18 +946,8 @@ export function buildBelvoirParkMap(options?: MapBuildOptions): BuiltMap {
     getGroundHeightAt: query.getGroundHeightAt,
     getNearestRespawn: query.getNearestRespawn,
     update(timeSec: number) {
-      // Gentle faceted ripple shimmer across Belvoir Lagoon
-      if (waterMesh && waterBasePositions) {
-        const pos = waterMesh.geometry.getAttribute("position") as THREE.BufferAttribute;
-        for (let i = 0; i < pos.count; i++) {
-          const bx = waterBasePositions[i * 3];
-          const by = waterBasePositions[i * 3 + 1];
-          const bz = waterBasePositions[i * 3 + 2];
-          const ripple = Math.sin(timeSec * 1.4 + bx * 0.09 + bz * 0.07) * 0.045 * ws;
-          pos.setY(i, by + ripple);
-        }
-        pos.needsUpdate = true;
-      }
+      // Zero-CPU-loop GPU vertex shader ripple shimmer across Belvoir Lagoon
+      waterUniforms.uTime.value = timeSec;
     },
     stats,
     dispose() {

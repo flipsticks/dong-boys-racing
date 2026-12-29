@@ -21,6 +21,68 @@ import type { SpatialQuery } from "../types";
 import { CBD_BOUNDS, CBD_ROADS, CBD_ROUNDABOUTS, type Pt2 } from "./cbdData";
 import { CBD_BUILDINGS } from "./osmBuildings";
 
+const SURFACE_TO_CODE: Record<SurfaceType, number> = {
+  grass: 0,
+  path_paved: 1,
+  path_dirt: 2,
+  boardwalk: 3,
+  sand_playground: 4,
+  water_oob: 5,
+};
+
+const CODE_TO_SURFACE: SurfaceType[] = [
+  "grass",
+  "path_paved",
+  "path_dirt",
+  "boardwalk",
+  "sand_playground",
+  "water_oob",
+];
+
+interface OrientedBox2D {
+  cx: number;
+  cz: number;
+  halfW: number;
+  halfD: number;
+  cosY: number;
+  sinY: number;
+}
+
+function makeOrientedBox(cx: number, cz: number, w: number, d: number, rotY = 0): OrientedBox2D {
+  return {
+    cx,
+    cz,
+    halfW: w * 0.5,
+    halfD: d * 0.5,
+    cosY: Math.cos(rotY),
+    sinY: Math.sin(rotY),
+  };
+}
+
+/** Paved civic plazas & car park aprons matching buildWodongaCbdMap.ts. */
+const CBD_PAVED_PLAZAS: OrientedBox2D[] = [
+  makeOrientedBox(4.0, 134.0, 28.0, 48.0, -0.45), // The Cube civic plaza (unlocked split route)
+  makeOrientedBox(22.0, -210.0, 78.0, 48.0, 0.0), // Mann Central plaza apron / forecourt
+  makeOrientedBox(12.0, -40.0, 52.0, 88.0, 0.0), // Council Car Park (west of Hovell St)
+  makeOrientedBox(48.0, 95.0, 48.0, 40.0, -0.49), // Civic Car Park (between Council & The Cube)
+];
+
+/**
+ * Exact outer XZ footprint of the rendered hero Cube building in buildWodongaCbdMap.ts:
+ * main white volume (26x22 at 28,138, rotY=-0.45) + rear flytower (16x16 at 38,143, rotY=-0.45).
+ * Replaces raw OSM way/237181877 pts that stretched west to x=-6.4 across the open civic plaza.
+ */
+const THE_CUBE_COLLIDER_PTS: Pt2[] = [
+  [21.08, 122.44],
+  [44.49, 133.75],
+  [43.12, 136.59],
+  [48.69, 139.27],
+  [41.73, 153.68],
+  [36.16, 150.99],
+  [34.92, 153.56],
+  [11.51, 142.25],
+];
+
 function sampleClosedCatmullRom(control: Pt2[], samplesPerSegment: number): Pt2[] {
   const n = control.length;
   const pts: Pt2[] = [];
@@ -75,12 +137,154 @@ function resampleClosedEvenly(raw: Pt2[], count: number): { points: Pt2[]; total
   return { points: out, totalLength: total };
 }
 
-function distToSegment(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
+function distToSegmentSq(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
   const dx = bx - ax;
   const dz = bz - az;
   const lenSq = dx * dx + dz * dz || 1e-9;
   const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / lenSq));
-  return Math.hypot(px - (ax + dx * t), pz - (az + dz * t));
+  const rx = px - (ax + dx * t);
+  const rz = pz - (az + dz * t);
+  return rx * rx + rz * rz;
+}
+
+function pointInOrientedBox(px: number, pz: number, box: OrientedBox2D): boolean {
+  const dx = px - box.cx;
+  const dz = pz - box.cz;
+  const lx = box.cosY * dx - box.sinY * dz;
+  const lz = box.sinY * dx + box.cosY * dz;
+  return Math.abs(lx) <= box.halfW && Math.abs(lz) <= box.halfD;
+}
+
+/** Exact unscaled surface lookup used for rasterization fallback outside grid bounds. */
+function computeSurfaceRaw(ux: number, uz: number): SurfaceType {
+  // Roundabouts have highest priority (inner grass island overrides roads)
+  for (const rab of CBD_ROUNDABOUTS) {
+    const dx = ux - rab.cx;
+    const dz = uz - rab.cz;
+    const dSq = dx * dx + dz * dz;
+    if (dSq <= rab.innerRadius * rab.innerRadius) return "grass";
+    if (dSq <= rab.outerRadius * rab.outerRadius) return "path_paved";
+  }
+
+  // Roads + footpaths
+  for (const road of CBD_ROADS) {
+    const halfR = road.width * 0.5 + road.footpathWidth;
+    const halfRSq = halfR * halfR;
+    for (let i = 0; i < road.pts.length - 1; i++) {
+      if (distToSegmentSq(ux, uz, road.pts[i][0], road.pts[i][1], road.pts[i + 1][0], road.pts[i + 1][1]) <= halfRSq) {
+        return "path_paved";
+      }
+    }
+  }
+
+  // Paved civic plazas & car park aprons
+  for (const box of CBD_PAVED_PLAZAS) {
+    if (pointInOrientedBox(ux, uz, box)) return "path_paved";
+  }
+
+  return "grass";
+}
+
+/** Cached 1.0 m raster grid for O(1) runtime surface lookups (Node-safe). */
+interface CbdRasterGrid {
+  minX: number;
+  minZ: number;
+  step: number;
+  cols: number;
+  rows: number;
+  surface: Uint8Array;
+}
+
+let cachedCbdGrid: CbdRasterGrid | null = null;
+
+function getOrBuildCbdRasterGrid(): CbdRasterGrid {
+  if (cachedCbdGrid) return cachedCbdGrid;
+
+  const minX = CBD_BOUNDS.minX;
+  const maxX = CBD_BOUNDS.maxX;
+  const minZ = CBD_BOUNDS.minZ;
+  const maxZ = CBD_BOUNDS.maxZ;
+  const step = 1.0;
+  const cols = Math.floor((maxX - minX) / step) + 1;
+  const rows = Math.floor((maxZ - minZ) / step) + 1;
+  // Zero-initialized to SURFACE_TO_CODE.grass (0)
+  const surface = new Uint8Array(cols * rows);
+  const pavedCode = SURFACE_TO_CODE.path_paved;
+  const grassCode = SURFACE_TO_CODE.grass;
+
+  // 1. Stamp paved civic plazas & car parks over their world AABBs
+  for (const box of CBD_PAVED_PLAZAS) {
+    const extX = Math.abs(box.cosY) * box.halfW + Math.abs(box.sinY) * box.halfD;
+    const extZ = Math.abs(box.sinY) * box.halfW + Math.abs(box.cosY) * box.halfD;
+    const c0 = Math.max(0, Math.floor((box.cx - extX - minX) / step));
+    const c1 = Math.min(cols - 1, Math.ceil((box.cx + extX - minX) / step));
+    const r0 = Math.max(0, Math.floor((box.cz - extZ - minZ) / step));
+    const r1 = Math.min(rows - 1, Math.ceil((box.cz + extZ - minZ) / step));
+    for (let rz = r0; rz <= r1; rz++) {
+      const uz = minZ + rz * step;
+      const rowOff = rz * cols;
+      for (let cx = c0; cx <= c1; cx++) {
+        const ux = minX + cx * step;
+        if (pointInOrientedBox(ux, uz, box)) {
+          surface[rowOff + cx] = pavedCode;
+        }
+      }
+    }
+  }
+
+  // 2. Stamp roads + footpaths over each segment's AABB
+  for (const road of CBD_ROADS) {
+    const halfR = road.width * 0.5 + road.footpathWidth;
+    const halfRSq = halfR * halfR;
+    for (let i = 0; i < road.pts.length - 1; i++) {
+      const ax = road.pts[i][0];
+      const az = road.pts[i][1];
+      const bx = road.pts[i + 1][0];
+      const bz = road.pts[i + 1][1];
+      const c0 = Math.max(0, Math.floor((Math.min(ax, bx) - halfR - minX) / step));
+      const c1 = Math.min(cols - 1, Math.ceil((Math.max(ax, bx) + halfR - minX) / step));
+      const r0 = Math.max(0, Math.floor((Math.min(az, bz) - halfR - minZ) / step));
+      const r1 = Math.min(rows - 1, Math.ceil((Math.max(az, bz) + halfR - minZ) / step));
+      for (let rz = r0; rz <= r1; rz++) {
+        const uz = minZ + rz * step;
+        const rowOff = rz * cols;
+        for (let cx = c0; cx <= c1; cx++) {
+          if (surface[rowOff + cx] === pavedCode) continue;
+          const ux = minX + cx * step;
+          if (distToSegmentSq(ux, uz, ax, az, bx, bz) <= halfRSq) {
+            surface[rowOff + cx] = pavedCode;
+          }
+        }
+      }
+    }
+  }
+
+  // 3. Stamp roundabouts last so inner grass islands override roads and outer rings are paved
+  for (const rab of CBD_ROUNDABOUTS) {
+    const innerSq = rab.innerRadius * rab.innerRadius;
+    const outerSq = rab.outerRadius * rab.outerRadius;
+    const c0 = Math.max(0, Math.floor((rab.cx - rab.outerRadius - minX) / step));
+    const c1 = Math.min(cols - 1, Math.ceil((rab.cx + rab.outerRadius - minX) / step));
+    const r0 = Math.max(0, Math.floor((rab.cz - rab.outerRadius - minZ) / step));
+    const r1 = Math.min(rows - 1, Math.ceil((rab.cz + rab.outerRadius - minZ) / step));
+    for (let rz = r0; rz <= r1; rz++) {
+      const dz = minZ + rz * step - rab.cz;
+      const dzSq = dz * dz;
+      const rowOff = rz * cols;
+      for (let cx = c0; cx <= c1; cx++) {
+        const dx = minX + cx * step - rab.cx;
+        const dSq = dx * dx + dzSq;
+        if (dSq <= innerSq) {
+          surface[rowOff + cx] = grassCode;
+        } else if (dSq <= outerSq) {
+          surface[rowOff + cx] = pavedCode;
+        }
+      }
+    }
+  }
+
+  cachedCbdGrid = { minX, minZ, step, cols, rows, surface };
+  return cachedCbdGrid;
 }
 
 /**
@@ -156,7 +360,8 @@ export function createWodongaCbdTrackData(scaleOverrides?: Partial<ScaleOverride
       id: i,
       center: { x: cur.x, y: cur.y, z: cur.z },
       forward: { x: dx / len, y: 0, z: dz / len },
-      width: 15.0 * tw * ws,
+      // Forgiving 22m width at CP4 (Elgin Blvd / Mann Central) so racers using the forecourt shortcut never miss it
+      width: (i === 4 ? 22.0 : 15.0) * tw * ws,
       depth: 4.5 * ws,
       isFinishLine: i === 0,
     });
@@ -245,10 +450,11 @@ export function createWodongaCbdTrackData(scaleOverrides?: Partial<ScaleOverride
       });
       continue;
     }
-    if (b.pts.length < 3) continue;
-    for (let i = 0; i < b.pts.length; i++) {
-      const a = b.pts[i];
-      const c = b.pts[(i + 1) % b.pts.length];
+    const wallPts: Pt2[] = b.hero === "the_cube" ? THE_CUBE_COLLIDER_PTS : b.pts;
+    if (wallPts.length < 3) continue;
+    for (let i = 0; i < wallPts.length; i++) {
+      const a = wallPts[i];
+      const c = wallPts[(i + 1) % wallPts.length];
       colliders.push({
         id: `col_${b.id}_${i}`,
         kind: "segment",
@@ -282,53 +488,52 @@ export function createWodongaCbdTrackData(scaleOverrides?: Partial<ScaleOverride
   };
 }
 
-export function createWodongaCbdSpatialQuery(scaleOverrides?: Partial<ScaleOverrides>): SpatialQuery {
+/**
+ * Constructs both the TrackDefinition and O(1) SpatialQuery in a single pass
+ * (eliminating duplicate spline/collider construction on startup).
+ */
+export function createWodongaCbdTrackAndQuery(scaleOverrides?: Partial<ScaleOverrides>): {
+  track: TrackDefinition;
+  spatialQuery: SpatialQuery;
+} {
   const ws = scaleOverrides?.worldScale ?? DEFAULT_SCALE_OVERRIDES.worldScale;
   const track = createWodongaCbdTrackData(scaleOverrides);
+  const grid = getOrBuildCbdRasterGrid();
 
   function getSurfaceAt(x: number, z: number): SurfaceType {
     const ux = x / ws;
     const uz = z / ws;
-
-    // Check roundabouts
-    for (const rab of CBD_ROUNDABOUTS) {
-      const d = Math.hypot(ux - rab.cx, uz - rab.cz);
-      if (d <= rab.innerRadius) return "grass";
-      if (d <= rab.outerRadius) return "path_paved";
+    const cx = Math.round((ux - grid.minX) / grid.step);
+    const cz = Math.round((uz - grid.minZ) / grid.step);
+    if (cx >= 0 && cx < grid.cols && cz >= 0 && cz < grid.rows) {
+      return CODE_TO_SURFACE[grid.surface[cz * grid.cols + cx]];
     }
-
-    // Check roads + footpaths
-    for (const road of CBD_ROADS) {
-      let minD = Infinity;
-      for (let i = 0; i < road.pts.length - 1; i++) {
-        const d = distToSegment(ux, uz, road.pts[i][0], road.pts[i][1], road.pts[i + 1][0], road.pts[i + 1][1]);
-        if (d < minD) minD = d;
-      }
-      if (minD <= road.width * 0.5 + road.footpathWidth) return "path_paved";
-    }
-
-    return "grass";
+    return computeSurfaceRaw(ux, uz);
   }
 
   function getGroundHeightAt(x: number, z: number): number {
     const ux = x / ws;
     const uz = z / ws;
     for (const rab of CBD_ROUNDABOUTS) {
-      const d = Math.hypot(ux - rab.cx, uz - rab.cz);
-      if (d <= rab.innerRadius) return 0.22 * ws;
-      if (d <= rab.outerRadius) return 0.03 * ws;
+      const dx = ux - rab.cx;
+      const dz = uz - rab.cz;
+      const dSq = dx * dx + dz * dz;
+      if (dSq <= rab.innerRadius * rab.innerRadius) return 0.22 * ws;
+      if (dSq <= rab.outerRadius * rab.outerRadius) return 0.03 * ws;
     }
     return 0.03 * ws;
   }
 
   function getNearestRespawn(x: number, z: number) {
     let bestIdx = 0;
-    let bestDist = Infinity;
+    let bestDistSq = Infinity;
     for (let i = 0; i < track.waypoints.length; i++) {
       const wp = track.waypoints[i];
-      const d = Math.hypot(wp.x - x, wp.z - z);
-      if (d < bestDist) {
-        bestDist = d;
+      const dx = wp.x - x;
+      const dz = wp.z - z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
         bestIdx = i;
       }
     }
@@ -338,5 +543,12 @@ export function createWodongaCbdSpatialQuery(scaleOverrides?: Partial<ScaleOverr
     return { x: cur.x, y: cur.y, z: cur.z, yaw };
   }
 
-  return { getSurfaceAt, getGroundHeightAt, getNearestRespawn };
+  return {
+    track,
+    spatialQuery: { getSurfaceAt, getGroundHeightAt, getNearestRespawn },
+  };
+}
+
+export function createWodongaCbdSpatialQuery(scaleOverrides?: Partial<ScaleOverrides>): SpatialQuery {
+  return createWodongaCbdTrackAndQuery(scaleOverrides).spatialQuery;
 }

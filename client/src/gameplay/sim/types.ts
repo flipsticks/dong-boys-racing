@@ -1,5 +1,10 @@
 import type {
   ActiveBuffState,
+  BoostSource,
+  CarColorId,
+  CarId,
+  DynamicTrackHazardImpact,
+  DynamicTrackHazardKind,
   PowerUpId,
   SurfaceType,
   TrackDefinition,
@@ -12,12 +17,12 @@ import type {
  * Node.js LAN server can reuse this exact simulation core later.
  */
 
-export type DemoTuningId = "speed" | "acceleration" | "handling";
+export type DemoTuningId = TuningPresetId;
 
 export type DemoCarArchetype = "wedge_gt" | "rally_box" | "aero_kart";
 
 export interface DemoCarSpec {
-  tuningId: DemoTuningId;
+  tuningId: TuningPresetId;
   archetype: DemoCarArchetype;
   codeName: string;
   tagline: string;
@@ -56,7 +61,18 @@ export const DEMO_CAR_SPECS: readonly DemoCarSpec[] = [
   },
 ] as const;
 
+const BALANCED_CAR_SPEC: DemoCarSpec = {
+  tuningId: "balanced",
+  archetype: "wedge_gt",
+  codeName: "All-Rounder",
+  tagline: "Balanced all-rounder — steady pace across bitumen, dirt & sand.",
+  bodyHex: "#10B981",
+  accentHex: "#6EE7B7",
+  stripeHex: "#F7F7F2",
+};
+
 export function getDemoCarSpec(tuningId: TuningPresetId): DemoCarSpec {
+  if (tuningId === "balanced") return BALANCED_CAR_SPEC;
   return DEMO_CAR_SPECS.find((s) => s.tuningId === tuningId) ?? DEMO_CAR_SPECS[0];
 }
 
@@ -210,11 +226,29 @@ export interface DriverInput {
   usePowerUp: boolean;
 }
 
+export interface RaceRosterEntry {
+  id: string;
+  name: string;
+  carId: CarId;
+  colorId: CarColorId;
+  tuningId: TuningPresetId;
+  isBot: boolean;
+  slotIndex: number;
+  laneOffset?: number;
+}
+
+export interface HazardIdCounter {
+  next: number;
+}
+
 export interface SimCarState {
   id: string;
   name: string;
   isPlayer: boolean;
-  tuningId: DemoTuningId;
+  isBot: boolean;
+  carId: CarId;
+  colorId: CarColorId;
+  tuningId: TuningPresetId;
   archetype: DemoCarArchetype;
   bodyHex: string;
   accentHex: string;
@@ -271,14 +305,30 @@ export interface SimCarState {
   /** Tracks previous frame Enter state for power-up edge-trigger. */
   prevUsePowerUp: boolean;
 
-  /** Active boost timer & speed multiplier (from mini-turbo or LiPo Turbo). */
+  /** Active boost timer & speed multiplier (from mini-turbo, LiPo Turbo, boost pad, or ramp trick). */
   boostSec: number;
   boostMult: number;
-  boostSource: "none" | "mini_turbo" | "lipo_turbo";
+  boostSource: BoostSource;
 
   /** Active spin-out stun timer (seconds). */
   spinoutSec: number;
   spinoutVisualYaw: number;
+
+  /** Ramp, airtime, trick & track-mechanic state. */
+  airtimeSec: number;
+  airTrickDone: boolean;
+  airTrickAnimSec: number;
+  onRampId: string | null;
+  boostPadCooldowns: Record<string, number>;
+  envHazardCooldownSec: number;
+  hydroplaneSec: number;
+
+  /** Per-car rocket-start hold timer during countdown. */
+  rocketStartHoldSec: number;
+
+  /** Race finish & network ack metadata. */
+  finishedAtMs: number | null;
+  lastAckInputSeq: number;
 
   /** Surface & grip telemetry for HUD. */
   surface: SurfaceType;
@@ -333,9 +383,11 @@ export interface SimCarState {
   thongPinTimerSec: number;
   thongHitCooldowns: Record<string, number>;
 
-  /** AI lane bias so dummy racers spread cleanly across the road. */
+  /** AI lane bias, cooldowns & wall-stuck recovery timers. */
   aiLaneOffset: number;
   aiUseCooldownSec: number;
+  aiStuckSec: number;
+  aiRecoverSec: number;
 }
 
 export interface SimHazard {
@@ -407,7 +459,19 @@ export type SimEvent =
   | { type: "magpie_strike"; targetId: string }
   | { type: "wall_bump"; carId: string; intensity: number }
   | { type: "car_bump"; carA: string; carB: string; intensity: number }
-  | { type: "lap_complete"; carId: string; lap: number };
+  | { type: "lap_complete"; carId: string; lap: number }
+  | { type: "ramp_launch"; carId: string; rampId: string; speed: number }
+  | { type: "air_trick"; carId: string }
+  | { type: "ramp_land_boost"; carId: string; tricked: boolean }
+  | { type: "boost_pad"; carId: string; padId: string }
+  | {
+      type: "env_hazard_hit";
+      carId: string;
+      hazardId: string;
+      kind: DynamicTrackHazardKind;
+      impact: DynamicTrackHazardImpact;
+    }
+  | { type: "car_finished"; carId: string; place: number; finishTimeMs: number };
 
 export interface ProvingGroundQuery {
   track: TrackDefinition;

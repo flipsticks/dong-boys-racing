@@ -1,9 +1,63 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { getCarById, getCarColor, type CarColorId, type CarId } from "@dbr/shared";
 import type { CarRig } from "./mx5.js";
 import { createLeMansPetrolCap } from "./petrolCap.js";
 
 type Shape = "xv" | "commodore";
+
+function bakeGeo(
+  batches: Map<THREE.Material, number[]>,
+  mat: THREE.Material,
+  geo: THREE.BufferGeometry,
+  x: number,
+  y: number,
+  z: number,
+  rot?: THREE.Euler | THREE.Quaternion,
+  sx = 1,
+  sy = 1,
+  sz = 1
+): void {
+  let list = batches.get(mat);
+  if (!list) {
+    list = [];
+    batches.set(mat, list);
+  }
+  const v = geo.attributes.position;
+  const idx = geo.index;
+  const count = idx ? idx.count : v.count;
+  const q =
+    rot instanceof THREE.Quaternion
+      ? rot
+      : rot
+      ? new THREE.Quaternion().setFromEuler(rot)
+      : new THREE.Quaternion();
+  const m = new THREE.Matrix4().compose(
+    new THREE.Vector3(x, y, z),
+    q,
+    new THREE.Vector3(sx, sy, sz)
+  );
+  const pt = new THREE.Vector3();
+  for (let i = 0; i < count; i++) {
+    pt.fromBufferAttribute(v, idx ? idx.getX(i) : i).applyMatrix4(m);
+    list.push(pt.x, pt.y, pt.z);
+  }
+  geo.dispose();
+}
+
+function mergeWheelParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const normalized: THREE.BufferGeometry[] = [];
+  for (const part of parts) {
+    const g = part.index ? part.toNonIndexed() : part.clone();
+    part.dispose();
+    g.deleteAttribute("uv");
+    if (!g.attributes.normal) g.computeVertexNormals();
+    normalized.push(g);
+  }
+  const merged = mergeGeometries(normalized, false)!;
+  for (const g of normalized) g.dispose();
+  return merged;
+}
 
 function createClosedCar(id: CarId, shape: Shape, colorId?: CarColorId): CarRig {
   const definition = getCarById(id);
@@ -119,14 +173,13 @@ function createClosedCar(id: CarId, shape: Shape, colorId?: CarColorId): CarRig 
     face(paint,p(ax+.01,ah-.055,az),p(ax+.01,ah-.079,az+.05),
       p(edge+.01,cabin[0][3],cabin[0][0]+.12),p(edge+.01,cabin[0][3],cabin[0][0]));
     if(!suv) face(paint,p(.644,1.383,.756),p(.629,1.301,1.09),p(.834,1.028,1.17),p(.833,1.016,1.01));
-    const mirror=add(new THREE.IcosahedronGeometry(1,0),paint,'mirror',s*(w+.063),belt+.094,-.68);
-    mirror.scale.set(.137,.078,.107);
-    add(box(.196,.043,.093),ink,'mirror_stem',s*(w-.047),belt+.044,-.67);
+    bakeGeo(batches,paint,new THREE.IcosahedronGeometry(1,0),s*(w+.063),belt+.094,-.68,undefined,.137,.078,.107);
+    bakeGeo(batches,ink,box(.196,.043,.093),s*(w-.047),belt+.044,-.67);
     for(const z of [.105,suv?1.02:1.09])
-      add(box(.039,.03,.151),suv?paint:alloy,'handle',s*w*(z<.5?.969:.99),belt-.148,z);
+      bakeGeo(batches,suv?paint:alloy,box(.039,.03,.151),s*w*(z<.5?.969:.99),belt-.148,z);
     if(suv){
       face(dark,p(.55,1.51,-.289),p(.55,1.636,-.017),p(.55,1.633,1.443),p(.55,1.49,1.69));
-      add(box(.058,.047,1.485),dark,'rail',s*.55,1.623,.715);
+      bakeGeo(batches,dark,box(.058,.047,1.485),s*.55,1.623,.715);
       face(paint,p(0,1.518,1.66),p(.63,1.49,1.66),p(.64,1.48,1.877),p(0,1.51,1.902));
     }
     // A shallow wrap onto each wing keeps the lenses visible in profile.
@@ -172,15 +225,16 @@ function createClosedCar(id: CarId, shape: Shape, colorId?: CarColorId): CarRig 
       wrap(tail,rear(.369,.888),rear(.698,.959),rear(.871,.928,.265),rear(.858,.666,.096),rear(.592,.633));
       wrap(lens,rear(.41,.874,-.005),rear(.699,.929,-.005),rear(.858,.889,.074),rear(.81,.803,.046),rear(.498,.79,-.005));
       wrap(reverseLamp,rear(.527,.767,-.009),rear(.808,.776,.037),rear(.78,.719,.03),rear(.568,.713,-.009));
-      add(new THREE.CylinderGeometry(.049,.049,.159,8,1,true),alloy,'exhaust',-.579,.237,2.39).rotation.x=Math.PI/2;
     }
     wrap(dark,rear(0,suv?.51:.351),rear(.65,suv?.51:.351),rear(.8,.37,.061),rear(0,sill+.07));
     wrap(ink,rear(0,.746),rear(.257,.746),rear(.224,.572),rear(0,.572));
     wrap(alloy,rear(0,.711,-.004),rear(.185,.711,-.004),rear(.185,.612,-.004),rear(0,.612,-.004));
   }
-  const badge=add(new THREE.CircleGeometry(.063,10),alloy,'grille_emblem',0,suv?.734:.637,-half-.025);
-  badge.rotation.y=Math.PI;
-  if(suv) badge.scale.set(1.38,.75,1);
+  if(!suv){
+    bakeGeo(batches,alloy,new THREE.CylinderGeometry(.049,.049,.159,8,1,true),-.579,.237,2.39,new THREE.Euler(Math.PI/2,0,0));
+    bakeGeo(batches,paint,box(1.42,.039,.108),0,.995,2.364);
+  }
+  bakeGeo(batches,alloy,new THREE.CircleGeometry(.063,10),0,suv?.734:.637,-half-.025,new THREE.Euler(0,Math.PI,0),suv?1.38:1,suv?.75:1,1);
   face(ink,[-.68,sill,-axleZ],[.68,sill,-axleZ],[.68,sill,axleZ],[-.68,sill,axleZ]);
   for(const [mat,vertices] of batches){
     mat.side=THREE.DoubleSide;
@@ -189,22 +243,44 @@ function createClosedCar(id: CarId, shape: Shape, colorId?: CarColorId): CarRig 
     geo.computeVertexNormals();
     add(geo,mat,'facets',0,0,0);
   }
-  if(!suv) add(box(1.42,.039,.108),paint,"boot_lip",0,.995,2.364);
+  // Shared tire geometry + merged left/right rim+spokes wheel geometries (8 draw calls instead of 28–36!)
+  const tireGeo = new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.18, 12);
+  tireGeo.rotateZ(Math.PI / 2);
+  const spokes = suv ? 5 : 7;
+  const buildAlloyWheelGeo = (side: -1 | 1): THREE.BufferGeometry => {
+    const parts: THREE.BufferGeometry[] = [];
+    const rimGeo = new THREE.RingGeometry(wheelRadius * .54, wheelRadius * .64, 12);
+    rimGeo.rotateY(side * Math.PI / 2);
+    rimGeo.translate(side * .092, 0, 0);
+    parts.push(rimGeo);
+    const mat4 = new THREE.Matrix4();
+    const euler = new THREE.Euler(0, 0, 0, 'XYZ');
+    const quat = new THREE.Quaternion();
+    const pos = new THREE.Vector3();
+    const one = new THREE.Vector3(1, 1, 1);
+    for (let i = 0; i < spokes; i++) {
+      const a = i * Math.PI * 2 / spokes;
+      const bladeGeo = new THREE.PlaneGeometry(suv ? .082 : .046, .212);
+      euler.set(a, side * Math.PI / 2, 0);
+      quat.setFromEuler(euler);
+      pos.set(side * .094, .101 * Math.cos(a), .101 * Math.sin(a));
+      mat4.compose(pos, quat, one);
+      bladeGeo.applyMatrix4(mat4);
+      parts.push(bladeGeo);
+    }
+    return mergeWheelParts(parts);
+  };
+  const alloyWheelLeft = buildAlloyWheelGeo(-1);
+  const alloyWheelRight = buildAlloyWheelGeo(1);
+
   const wheels = {} as CarRig["wheels"];
   for (const [key, side, z] of [["fl", -1, -axleZ], ["fr", 1, -axleZ], ["rl", -1, axleZ], ["rr", 1, axleZ]] as const) {
     const pivot = new THREE.Group();
     pivot.name = `wheel_${key}`;
     pivot.position.set(side * width * 0.44, axleY, z);
     root.add(pivot);
-    add(new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.18, 12), dark, `tire_${key}`, 0, 0, 0, pivot).rotation.z = Math.PI / 2;
-    const rim=add(new THREE.RingGeometry(wheelRadius*.54,wheelRadius*.64,12),alloy,'rim',side*.092,0,0,pivot);
-    rim.rotation.y=side*Math.PI/2;
-    const spokes=suv?5:7;
-    for(let i=0;i<spokes;i++){
-      const a=i*Math.PI*2/spokes;
-      const blade=add(new THREE.PlaneGeometry(suv?.082:.046,.212),alloy,'spoke',side*.094,.101*Math.cos(a),.101*Math.sin(a),pivot);
-      blade.rotation.set(a,side*Math.PI/2,0);
-    }
+    add(tireGeo, dark, `tire_${key}`, 0, 0, 0, pivot);
+    add(side < 0 ? alloyWheelLeft : alloyWheelRight, alloy, `rim_${key}`, 0, 0, 0, pivot);
     wheels[key] = pivot;
   }
   const antennaPivot = new THREE.Group();

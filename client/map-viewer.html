@@ -67,6 +67,48 @@
       .btn-grid.zones {
         grid-template-columns: 1fr 1fr;
       }
+      button.zone-featured {
+        grid-column: 1 / -1;
+        background: #eaf5ff;
+        border-color: #3b82c4;
+        color: #174670;
+      }
+      button.zone-featured:hover {
+        background: #d7ecff;
+      }
+      button.zone-audit {
+        grid-column: 1 / -1;
+        background: #fff4e6;
+        border-color: #d97706;
+        color: #78350f;
+      }
+      button.zone-audit:hover {
+        background: #ffe8cc;
+      }
+      button.zone-sv {
+        background: #f3f8ff;
+        border-color: rgba(59, 130, 196, 0.45);
+        color: #1d4468;
+        font-size: 10.5px;
+        line-height: 1.25;
+        padding: 5px 5px;
+      }
+      button.zone-sv:hover {
+        background: #e1f0ff;
+        border-color: #3b82c4;
+      }
+      .zone-group-label {
+        grid-column: 1 / -1;
+        font-size: 9.5px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: #6b5b49;
+        margin: 4px 0 1px;
+      }
+      .zone-group-label:first-child {
+        margin-top: 0;
+      }
       button {
         appearance: none;
         border: 1px solid rgba(91, 67, 50, 0.25);
@@ -83,7 +125,10 @@
         background: #edf4df;
         border-color: #6e8748;
       }
-      button.active {
+      button.active,
+      button.zone-featured.active,
+      button.zone-audit.active,
+      button.zone-sv.active {
         background: #5f7048;
         color: #f7f7f2;
         border-color: #4b5a37;
@@ -148,6 +193,9 @@
       }
       .panel-body.collapsed {
         display: none;
+      }
+      .hud-panel.is-collapsed .hud-sub {
+        margin-bottom: 0;
       }
       .credit {
         position: fixed;

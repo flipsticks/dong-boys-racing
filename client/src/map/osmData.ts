@@ -253,6 +253,13 @@ const EXCLUDED_PATH_IDS = new Set<string>([
   "way/1082448468", // tiny steps
   "way/1559432839", // tiny steps
   "way/1559432848", // tiny steps
+  // Stage 1 interior paths (rendered via perforated mosaic tile path & woodchip courtyard)
+  "way/1559432853",
+  "way/1082448470",
+  "way/1559432845",
+  "way/1559432846",
+  "way/1559432847",
+  "way/1559432852",
 ]);
 
 /** Ground-level concrete/asphalt/wood walkways in the playground focus zone. */

@@ -55,22 +55,29 @@ export class MinimapRenderer {
 
   private bakeStaticTrack(): void {
     const ctx = this.staticLayer.getContext("2d")!;
+    const s = this.scale;
+    const ox = this.offsetX;
+    const oy = this.offsetY;
+
     const b = this.world.track.bounds;
-    const tl = this.toCanvas(b.minX, b.minZ);
-    const br = this.toCanvas(b.maxX, b.maxZ);
+    const tlX = b.minX * s + ox;
+    const tlY = b.minZ * s + oy;
+    const brX = b.maxX * s + ox;
+    const brY = b.maxZ * s + oy;
     ctx.fillStyle = "rgba(164, 195, 106, 0.22)";
     ctx.strokeStyle = "rgba(255, 255, 255, 0.28)";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.roundRect(tl.cx, tl.cy, br.cx - tl.cx, br.cy - tl.cy, 8);
+    ctx.roundRect(tlX, tlY, brX - tlX, brY - tlY, 8);
     ctx.fill();
     ctx.stroke();
 
     for (const p of this.world.patches) {
-      const ptl = this.toCanvas(p.x - p.width * 0.5, p.z - p.depth * 0.5);
+      const px = (p.x - p.width * 0.5) * s + ox;
+      const py = (p.z - p.depth * 0.5) * s + oy;
       ctx.fillStyle = MINIMAP_SURFACE_COLOR[p.surface];
       ctx.globalAlpha = 0.72;
-      ctx.fillRect(ptl.cx, ptl.cy, p.width * this.scale, p.depth * this.scale);
+      ctx.fillRect(px, py, p.width * s, p.depth * s);
       ctx.globalAlpha = 1;
     }
 
@@ -83,9 +90,10 @@ export class MinimapRenderer {
     ctx.beginPath();
     for (let i = 0; i <= wps.length; i++) {
       const wp = wps[i % wps.length];
-      const pt = this.toCanvas(wp.x, wp.z);
-      if (i === 0) ctx.moveTo(pt.cx, pt.cy);
-      else ctx.lineTo(pt.cx, pt.cy);
+      const cx = wp.x * s + ox;
+      const cy = wp.z * s + oy;
+      if (i === 0) ctx.moveTo(cx, cy);
+      else ctx.lineTo(cx, cy);
     }
     ctx.stroke();
 
@@ -93,52 +101,49 @@ export class MinimapRenderer {
     for (let i = 0; i < wps.length; i++) {
       const a = wps[i];
       const bPt = wps[(i + 1) % wps.length];
-      const pa = this.toCanvas(a.x, a.z);
-      const pb = this.toCanvas(bPt.x, bPt.z);
       ctx.strokeStyle = MINIMAP_SURFACE_COLOR[a.surface];
       ctx.beginPath();
-      ctx.moveTo(pa.cx, pa.cy);
-      ctx.lineTo(pb.cx, pb.cy);
+      ctx.moveTo(a.x * s + ox, a.z * s + oy);
+      ctx.lineTo(bPt.x * s + ox, bPt.z * s + oy);
       ctx.stroke();
     }
 
     const startCp = this.world.track.checkpoints[0];
     if (startCp) {
-      const sc = this.toCanvas(startCp.center.x, startCp.center.z);
+      const scX = startCp.center.x * s + ox;
+      const scY = startCp.center.z * s + oy;
       const rx = -startCp.forward.z;
       const rz = startCp.forward.x;
       ctx.strokeStyle = "#F7F7F2";
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.moveTo(sc.cx - rx * 7, sc.cy - rz * 7);
-      ctx.lineTo(sc.cx + rx * 7, sc.cy + rz * 7);
+      ctx.moveTo(scX - rx * 7, scY - rz * 7);
+      ctx.lineTo(scX + rx * 7, scY + rz * 7);
       ctx.stroke();
     }
   }
 
-  private toCanvas(x: number, z: number): { cx: number; cy: number } {
-    return {
-      cx: x * this.scale + this.offsetX,
-      cy: z * this.scale + this.offsetY,
-    };
-  }
-
   render(cars: SimCarState[], hazards: SimHazard[], timeSec: number): void {
     const ctx = this.ctx;
+    const s = this.scale;
+    const ox = this.offsetX;
+    const oy = this.offsetY;
+
     ctx.clearRect(0, 0, this.width, this.height);
     // Blit pre-baked static track layer in 1 fast draw call!
     ctx.drawImage(this.staticLayer, 0, 0);
 
     // Active world hazards (Bunnings Snags, Homing Magpies, Magpie Swarms!)
     for (const h of hazards) {
-      const hp = this.toCanvas(h.x, h.z);
+      const hx = h.x * s + ox;
+      const hy = h.z * s + oy;
       if (h.powerUpId === "safety_cone") {
         // Bunnings snag & spilled onions marker
         ctx.fillStyle = "#EA580C";
         ctx.strokeStyle = "#F6EFE2";
         ctx.lineWidth = 1.2;
         ctx.beginPath();
-        ctx.arc(hp.cx, hp.cy, 3.4, 0, Math.PI * 2);
+        ctx.arc(hx, hy, 3.4, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       } else if (h.powerUpId === "homing_duck") {
@@ -147,7 +152,7 @@ export class MinimapRenderer {
         ctx.strokeStyle = "#FDE68A";
         ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.arc(hp.cx, hp.cy, 3.6, 0, Math.PI * 2);
+        ctx.arc(hx, hy, 3.6, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       } else if (h.powerUpId === "swooping_magpie") {
@@ -156,39 +161,44 @@ export class MinimapRenderer {
         ctx.strokeStyle = "#EF4444";
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(hp.cx, hp.cy, pulse, 0, Math.PI * 2);
+        ctx.arc(hx, hy, pulse, 0, Math.PI * 2);
         ctx.stroke();
         ctx.fillStyle = "#F8FAFC";
         ctx.strokeStyle = "#0F172A";
         ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.arc(hp.cx, hp.cy, 3.6, 0, Math.PI * 2);
+        ctx.arc(hx, hy, 3.6, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       }
     }
 
     // AI racers first, then Player on top so player is always unmistakable
+    let player: SimCarState | undefined;
     for (const car of cars) {
-      if (car.isPlayer) continue;
-      const pt = this.toCanvas(car.x, car.z);
+      if (car.isPlayer) {
+        player = car;
+        continue;
+      }
+      const cx = car.x * s + ox;
+      const cy = car.z * s + oy;
       ctx.fillStyle = car.bodyHex;
       ctx.strokeStyle = "#FFFFFF";
       ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.arc(pt.cx, pt.cy, 5.2, 0, Math.PI * 2);
+      ctx.arc(cx, cy, 5.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
 
-    const player = cars.find((c) => c.isPlayer);
     if (player) {
-      const pt = this.toCanvas(player.x, player.z);
+      const px = player.x * s + ox;
+      const py = player.z * s + oy;
       // Pulsing halo
       const halo = 8.5 + Math.sin(timeSec * 7) * 1.5;
       ctx.fillStyle = "rgba(255, 255, 255, 0.34)";
       ctx.beginPath();
-      ctx.arc(pt.cx, pt.cy, halo, 0, Math.PI * 2);
+      ctx.arc(px, py, halo, 0, Math.PI * 2);
       ctx.fill();
 
       // Directional triangle pointing along car heading (-sin(yaw), -cos(yaw))
@@ -196,7 +206,7 @@ export class MinimapRenderer {
       const fz = -Math.cos(player.yaw);
       const angle = Math.atan2(fz, fx);
       ctx.save();
-      ctx.translate(pt.cx, pt.cy);
+      ctx.translate(px, py);
       ctx.rotate(angle);
       ctx.fillStyle = "#FEF08A";
       ctx.strokeStyle = "#111827";

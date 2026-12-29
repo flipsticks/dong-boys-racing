@@ -1,15 +1,16 @@
 import * as THREE from "three";
-import type { ItemPadDef, StartSlotDef, SurfaceType, TrackDefinition, TrackWaypoint } from "@dbr/shared";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import type { ScaleOverrides } from "@dbr/shared";
 import { buildWodongaCbdMap } from "../map";
-import type { ProvingGroundData } from "../gameplay/sim/provingGround";
 import {
-  createEskyCoolerMesh,
+  createEskyPadInstancedRenderer,
   createEskyQuestionBadgeTexture,
 } from "../models/esky";
+import { createTrackFeatureVisuals } from "./trackFeatureMeshes";
 import type { BelvoirPlayableWorld } from "./belvoirWorld";
+import { createWodongaCbdWorldData } from "./worlds/wodongaCbdWorldData";
 
-/** Half-width (m) of the street-circuit lane inside the RC witch's hats on Wodonga CBD. */
-const CBD_LANE_HALF_WIDTH = 4.2;
+export type WodongaCbdPlayableWorld = BelvoirPlayableWorld;
 
 function createCheckeredBannerTexture(): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
@@ -29,137 +30,120 @@ function createCheckeredBannerTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function makeVertexColoredBox(
+  w: number,
+  h: number,
+  d: number,
+  colorHex: number,
+  tx = 0,
+  ty = 0,
+  tz = 0,
+  rz = 0
+): THREE.BufferGeometry {
+  const raw = new THREE.BoxGeometry(w, h, d);
+  const geo = raw.toNonIndexed();
+  raw.dispose();
+  if (geo.getAttribute("uv")) geo.deleteAttribute("uv");
+  if (rz !== 0) geo.rotateZ(rz);
+  if (tx !== 0 || ty !== 0 || tz !== 0) geo.translate(tx, ty, tz);
+  geo.computeVertexNormals();
+
+  const count = geo.attributes.position.count;
+  const col = new THREE.Color(colorHex);
+  const colors = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    colors[i * 3] = col.r;
+    colors[i * 3 + 1] = col.g;
+    colors[i * 3 + 2] = col.b;
+  }
+  geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  return geo;
+}
+
+function extractContiguousGapSpans(
+  gapIndices: ReadonlySet<number>,
+  n: number
+): Array<{ startIdx: number; endIdx: number }> {
+  if (gapIndices.size === 0 || n === 0) return [];
+  const sorted = Array.from(gapIndices)
+    .map((idx) => ((idx % n) + n) % n)
+    .sort((a, b) => a - b);
+
+  const spans: Array<{ startIdx: number; endIdx: number }> = [];
+  let start = sorted[0];
+  let prev = sorted[0];
+  for (let i = 1; i < sorted.length; i++) {
+    const curr = sorted[i];
+    if (curr === prev) continue;
+    if (curr === prev + 1) {
+      prev = curr;
+    } else {
+      spans.push({ startIdx: start, endIdx: prev });
+      start = curr;
+      prev = curr;
+    }
+  }
+  spans.push({ startIdx: start, endIdx: prev });
+  return spans;
+}
+
+/**
+ * Builds a single low-poly bright-yellow angled chevron signpost marker in world space,
+ * with dark double chevrons pointing toward `side` (+1 right/inside, -1 left/outside).
+ */
+function buildShortcutChevronSignpostParts(
+  wx: number,
+  wy: number,
+  wz: number,
+  fx: number,
+  fz: number,
+  side: 1 | -1
+): THREE.BufferGeometry[] {
+  const yaw = Math.atan2(-fx, -fz) - side * 0.35;
+  const parts: THREE.BufferGeometry[] = [
+    makeVertexColoredBox(0.22, 0.04, 0.22, 0x1e293b, 0, 0.02, 0),
+    makeVertexColoredBox(0.07, 0.58, 0.07, 0x1e293b, 0, 0.31, 0),
+    makeVertexColoredBox(0.60, 0.36, 0.05, 0xfacc15, 0, 0.64, 0),
+  ];
+
+  for (const cx of [-0.115, 0.115]) {
+    parts.push(
+      makeVertexColoredBox(0.17, 0.044, 0.07, 0x111827, cx, 0.695, 0, -side * 0.75),
+      makeVertexColoredBox(0.17, 0.044, 0.07, 0x111827, cx, 0.585, 0, side * 0.75)
+    );
+  }
+
+  for (const part of parts) {
+    part.rotateY(yaw);
+    part.translate(wx, wy, wz);
+  }
+  return parts;
+}
+
 /**
  * Builds the playable 1:1 Wodonga CBD Street Circuit world ready for 0.25x RC racing:
+ *  - Pure world data from `createWodongaCbdWorldData()` (zero duplicated physics/feature math)
  *  - Full low-poly Wodonga CBD (High St, Elgin Blvd, Palm Roundabout, Hovell St,
  *    The Cube, Hyphen, Water Tower & Lawrence St Roundabout)
- *  - Tight RC-scaled 8-car staggered starting grid behind High St Start/Finish
- *  - Checkered RC Start/Finish gantry + road strip
- *  - Corner-guiding orange RC witch's hats on sweeping turns & roundabout entries
- *  - 8 rows of 4 floating spinning hinged Aussie Esky '?' item crates
+ *  - Checkered RC Start/Finish gantry + road strip on High St
+ *  - Corner-guiding orange RC witch's hats with clean shortcut gateways + bright-yellow chevron signposts
+ *  - Instanced floating Aussie Esky '?' item crates (3 draw calls total)
+ *  - Batched interactive track features (ramps, boost strips, static & dynamic hazards)
  */
-export function createWodongaCbdPlayableWorld(): BelvoirPlayableWorld {
-  const builtMap = buildWodongaCbdMap();
-  const baseTrack = builtMap.track;
-  const n = baseTrack.waypoints.length;
+export function createWodongaCbdPlayableWorld(
+  scale?: Partial<ScaleOverrides>
+): WodongaCbdPlayableWorld {
+  const pure = createWodongaCbdWorldData(scale);
+  const { worldData, normals, laneHalfWidth, roadLift, shortcutConeGapIndices } = pure;
+  const track = worldData.track;
+  const waypoints = track.waypoints;
+  const n = waypoints.length;
+  const cp0 = track.checkpoints[0];
 
-  const waypoints: TrackWaypoint[] = baseTrack.waypoints.map((w) => ({
-    ...w,
-    halfWidth: CBD_LANE_HALF_WIDTH,
-    surface: "path_paved",
-  }));
-
-  // Compute smooth right-normal and curvature at each waypoint
-  const normals: Array<{ rx: number; rz: number; fx: number; fz: number; curv: number }> = [];
-  for (let i = 0; i < n; i++) {
-    const prev = waypoints[(i - 1 + n) % n];
-    const curr = waypoints[i];
-    const next = waypoints[(i + 1) % n];
-    const fx = next.x - prev.x;
-    const fz = next.z - prev.z;
-    const len = Math.hypot(fx, fz) || 1;
-
-    const ax = curr.x - prev.x;
-    const az = curr.z - prev.z;
-    const bx = next.x - curr.x;
-    const bz = next.z - curr.z;
-    const al = Math.hypot(ax, az) || 1;
-    const bl = Math.hypot(bx, bz) || 1;
-    const cross = (ax * bz - az * bx) / (al * bl);
-
-    normals.push({
-      fx: fx / len,
-      fz: fz / len,
-      rx: -fz / len,
-      rz: fx / len,
-      curv: Math.abs(cross),
-    });
-  }
-
-  // Tight RC-scaled 8-car staggered starting grid behind Checkpoint 0 on High St
-  const cp0 = baseTrack.checkpoints[0];
-  const startSlots: StartSlotDef[] = [];
-  if (cp0) {
-    const fwd = cp0.forward;
-    const right = { x: -fwd.z, z: fwd.x };
-    const startYaw = Math.atan2(-fwd.x, -fwd.z);
-    for (let slot = 0; slot < 8; slot++) {
-      const row = Math.floor(slot / 2);
-      const side = slot % 2 === 0 ? -1 : 1;
-      const backDist = 1.65 + row * 1.55;
-      const latOffset = side * 0.68;
-      const sx = cp0.center.x - fwd.x * backDist + right.x * latOffset;
-      const sz = cp0.center.z - fwd.z * backDist + right.z * latOffset;
-      const sy = builtMap.getGroundHeightAt(sx, sz);
-      startSlots.push({
-        slotIndex: slot,
-        position: { x: Number(sx.toFixed(3)), y: Number(sy.toFixed(3)), z: Number(sz.toFixed(3)) },
-        yaw: Number(startYaw.toFixed(5)),
-      });
-    }
-  }
-
-  // 8 rows of 4 RC-spaced floating Aussie Esky item pads along High St, Elgin Blvd, Hovell St & Roundabouts
-  const itemPads: ItemPadDef[] = [];
-  const padFracs = [0.09, 0.21, 0.33, 0.45, 0.57, 0.69, 0.81, 0.92];
-  padFracs.forEach((frac, rowIdx) => {
-    const wpIdx = Math.floor(frac * n) % n;
-    const curr = waypoints[wpIdx];
-    const norm = normals[wpIdx];
-    const cols = 4;
-    for (let c = 0; c < cols; c++) {
-      const offset = (c - (cols - 1) / 2) * 1.25;
-      const px = curr.x + norm.rx * offset;
-      const pz = curr.z + norm.rz * offset;
-      const py = builtMap.getGroundHeightAt(px, pz);
-      itemPads.push({
-        id: `cbd_esky_r${rowIdx}_c${c}`,
-        position: { x: Number(px.toFixed(3)), y: Number(py.toFixed(3)), z: Number(pz.toFixed(3)) },
-        respawnSec: 6.0,
-      });
-    }
+  const builtMap = buildWodongaCbdMap({
+    showRaceLine: false,
+    ...(scale ? { scale } : {}),
   });
-
-  const track: TrackDefinition = {
-    ...baseTrack,
-    waypoints,
-    startSlots: startSlots.length > 0 ? startSlots : baseTrack.startSlots,
-    itemPads,
-  };
-
-  function getClosestWaypointIndex(x: number, z: number): number {
-    let bestIdx = 0;
-    let bestDistSq = Infinity;
-    for (let i = 0; i < n; i++) {
-      const w = waypoints[i];
-      const dx = w.x - x;
-      const dz = w.z - z;
-      const d2 = dx * dx + dz * dz;
-      if (d2 < bestDistSq) {
-        bestDistSq = d2;
-        bestIdx = i;
-      }
-    }
-    return bestIdx;
-  }
-
-  const worldData: ProvingGroundData = {
-    track,
-    patches: [],
-    arenaHalfWidth: Math.max(Math.abs(track.bounds.minX), Math.abs(track.bounds.maxX)),
-    arenaHalfDepth: Math.max(Math.abs(track.bounds.minZ), Math.abs(track.bounds.maxZ)),
-    getSurfaceAt(x: number, z: number): SurfaceType {
-      return builtMap.getSurfaceAt(x, z);
-    },
-    getHeightAt(x: number, z: number): number {
-      return builtMap.getGroundHeightAt(x, z);
-    },
-    getNearestRespawn(x: number, z: number) {
-      const r = builtMap.getNearestRespawn(x, z);
-      return { position: { x: r.x, y: r.y, z: r.z }, yaw: r.yaw };
-    },
-    getClosestWaypointIndex,
-  };
 
   // --- Visual Street-Circuit Race Overlays ---
   const overlayGroup = new THREE.Group();
@@ -169,12 +153,12 @@ export function createWodongaCbdPlayableWorld(): BelvoirPlayableWorld {
   // 1. Checkered RC Start/Finish Gantry & Road Strip on High Street
   if (cp0) {
     const archGroup = new THREE.Group();
-    const gy = builtMap.getGroundHeightAt(cp0.center.x, cp0.center.z);
+    const gy = builtMap.getGroundHeightAt(cp0.center.x, cp0.center.z) + roadLift;
     const archYaw = Math.atan2(-cp0.forward.x, -cp0.forward.z);
     archGroup.position.set(cp0.center.x, gy, cp0.center.z);
     archGroup.rotation.y = archYaw;
 
-    const spanHalf = CBD_LANE_HALF_WIDTH + 0.4;
+    const spanHalf = laneHalfWidth + 0.4;
     const pillarGeo = new THREE.BoxGeometry(0.28, 2.35, 0.28);
     const pillarMat = new THREE.MeshStandardMaterial({ color: "#E11D48", flatShading: true, roughness: 0.55 });
     const bannerTex = createCheckeredBannerTexture();
@@ -195,7 +179,7 @@ export function createWodongaCbdPlayableWorld(): BelvoirPlayableWorld {
     overlayGroup.add(archGroup);
 
     // Checkered road finish strip flush over High St asphalt
-    const stripGeo = new THREE.PlaneGeometry(CBD_LANE_HALF_WIDTH * 2, 1.25);
+    const stripGeo = new THREE.PlaneGeometry(laneHalfWidth * 2, 1.25);
     stripGeo.rotateX(-Math.PI / 2);
     stripGeo.rotateY(archYaw);
     stripGeo.translate(cp0.center.x, gy + 0.055, cp0.center.z);
@@ -214,18 +198,31 @@ export function createWodongaCbdPlayableWorld(): BelvoirPlayableWorld {
     disposables.push(pillarGeo, pillarMat, bannerTex, bannerGeo, bannerMat, stripGeo, stripMat);
   }
 
-  // 2. Corner-guiding Orange RC Witch's Hats (1 instanced draw call for cone body + base + white band)
-  // Placed along corners & roundabouts (and sparser along straights) to clearly mark street-circuit turns!
+  // 2. Corner-guiding Orange RC Witch's Hats (skipping edge cones across shortcut gateways)
   const conePositions: Array<{ x: number; y: number; z: number }> = [];
+  const coneOffset = laneHalfWidth + 0.35;
   for (let i = 0; i < n; i++) {
-    const isCorner = normals[i].curv > 0.032;
-    if (!isCorner && i % 4 !== 0) continue;
+    // Skip edge cones across deliberate shortcut openings (High St, Mann Central, Cube Plaza)
+    if (shortcutConeGapIndices.has(i)) continue;
+
+    const prev = waypoints[(i - 1 + n) % n];
     const curr = waypoints[i];
+    const next = waypoints[(i + 1) % n];
+    const ax = curr.x - prev.x;
+    const az = curr.z - prev.z;
+    const bx = next.x - curr.x;
+    const bz = next.z - curr.z;
+    const al = Math.hypot(ax, az) || 1;
+    const bl = Math.hypot(bx, bz) || 1;
+    const curv = Math.abs((ax * bz - az * bx) / (al * bl));
+
+    const isCorner = curv > 0.032;
+    if (!isCorner && i % 4 !== 0) continue;
+
     const norm = normals[i];
-    const offset = CBD_LANE_HALF_WIDTH + 0.35;
     for (const side of [-1, 1] as const) {
-      const cx = curr.x + norm.rx * offset * side;
-      const cz = curr.z + norm.rz * offset * side;
+      const cx = curr.x + norm.rx * coneOffset * side;
+      const cz = curr.z + norm.rz * coneOffset * side;
       // Only place cones on paved road edges (skip inside roundabout grass islands)
       if (builtMap.getSurfaceAt(cx, cz) !== "path_paved") continue;
       const cy = builtMap.getGroundHeightAt(cx, cz);
@@ -267,25 +264,119 @@ export function createWodongaCbdPlayableWorld(): BelvoirPlayableWorld {
     disposables.push(baseGeo, bodyGeo, bandGeo, orangeMat, whiteMat);
   }
 
-  // 3. RC-Scaled Floating Spinning Hinged Aussie Esky '?' Item Crates
+  // 3. Bright-Yellow Angled Chevron Signpost Markers flanking each shortcut entry gateway (1 draw call)
+  {
+    const gapSpans = extractContiguousGapSpans(shortcutConeGapIndices, n);
+    const signParts: THREE.BufferGeometry[] = [];
+    const signOffset = coneOffset + 0.12;
+    const shortcutFeatures: Array<{ x: number; z: number }> = [
+      ...(track.ramps ?? []),
+      ...(track.boostStrips ?? []),
+    ];
+
+    // Even spans are shortcut entries, paired with odd spans (exits)
+    for (let s = 0; s < gapSpans.length; s += 2) {
+      const entrySpan = gapSpans[s];
+      const exitSpan = gapSpans[s + 1] ?? entrySpan;
+      const entryMidIdx = Math.floor((entrySpan.startIdx + entrySpan.endIdx) * 0.5) % n;
+      const exitMidIdx = Math.floor((exitSpan.startIdx + exitSpan.endIdx) * 0.5) % n;
+      const entryWp = waypoints[entryMidIdx];
+      const exitWp = waypoints[exitMidIdx];
+      const entryNorm = normals[entryMidIdx];
+
+      // Determine which side (+1 right or -1 left) the shortcut opens toward via nearest track feature
+      const pairMidX = (entryWp.x + exitWp.x) * 0.5;
+      const pairMidZ = (entryWp.z + exitWp.z) * 0.5;
+      let side: 1 | -1 = 1;
+      let bestDistSq = Infinity;
+      for (const feat of shortcutFeatures) {
+        const dx = feat.x - pairMidX;
+        const dz = feat.z - pairMidZ;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < bestDistSq) {
+          bestDistSq = d2;
+          const lateral = (feat.x - entryWp.x) * entryNorm.rx + (feat.z - entryWp.z) * entryNorm.rz;
+          if (Math.abs(lateral) > 0.2) {
+            side = lateral > 0 ? 1 : -1;
+          }
+        }
+      }
+
+      const flankIndices = [(entrySpan.startIdx - 1 + n) % n, (entrySpan.endIdx + 1) % n];
+      for (const wpIdx of flankIndices) {
+        const wp = waypoints[wpIdx];
+        const norm = normals[wpIdx];
+        const sx = wp.x + norm.rx * signOffset * side;
+        const sz = wp.z + norm.rz * signOffset * side;
+        if (builtMap.getSurfaceAt(sx, sz) === "water_oob") continue;
+        const sy = builtMap.getGroundHeightAt(sx, sz);
+        signParts.push(
+          ...buildShortcutChevronSignpostParts(sx, sy, sz, norm.fx, norm.fz, side)
+        );
+      }
+    }
+
+    if (signParts.length > 0) {
+      const mergedSignGeo = mergeGeometries(signParts, false);
+      for (const part of signParts) part.dispose();
+      if (mergedSignGeo) {
+        const signMat = new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          flatShading: true,
+          roughness: 0.48,
+          metalness: 0.06,
+        });
+        const signMesh = new THREE.Mesh(mergedSignGeo, signMat);
+        signMesh.name = "cbd_shortcut_signposts";
+        signMesh.castShadow = true;
+        signMesh.receiveShadow = true;
+        overlayGroup.add(signMesh);
+        disposables.push(mergedSignGeo, signMat);
+      }
+    }
+  }
+
+  // 4. Instanced Floating Spinning Aussie Esky '?' Item Crates (3 draw calls total)
   const badgeTex = createEskyQuestionBadgeTexture();
   disposables.push(badgeTex);
+  const eskyRenderer = createEskyPadInstancedRenderer(
+    track.itemPads.map((pad) => ({
+      id: pad.id,
+      x: pad.position.x,
+      y: pad.position.y,
+      z: pad.position.z,
+    })),
+    0.34,
+    badgeTex
+  );
+  overlayGroup.add(eskyRenderer.group);
   const itemCrateMeshes = new Map<string, THREE.Group>();
-  for (const pad of itemPads) {
-    const crate = createEskyCoolerMesh(badgeTex);
-    crate.scale.setScalar(0.34);
-    crate.userData.restScale = 0.34;
-    crate.position.set(pad.position.x, pad.position.y + 0.42, pad.position.z);
-    overlayGroup.add(crate);
-    itemCrateMeshes.set(pad.id, crate);
-  }
+
+  // 5. Interactive Track Features (Ramps, Boost Strips, Static & Dynamic Hazards)
+  const trackFeatures = createTrackFeatureVisuals(
+    worldData.track,
+    (x, z) => worldData.getHeightAt(x, z)
+  );
+  overlayGroup.add(trackFeatures.group);
 
   return {
     builtMap,
     worldData,
     overlayGroup,
+    eskyRenderer,
+    trackFeatures,
     itemCrateMeshes,
+    setPadAvailable(padId: string, available: boolean) {
+      eskyRenderer.setPadVisible(padId, available);
+    },
+    update(elapsedSec: number, dt: number) {
+      builtMap.update(elapsedSec);
+      eskyRenderer.update(elapsedSec);
+      trackFeatures.update(elapsedSec, dt);
+    },
     dispose() {
+      eskyRenderer.dispose();
+      trackFeatures.dispose();
       builtMap.dispose();
       for (const d of disposables) d.dispose();
     },

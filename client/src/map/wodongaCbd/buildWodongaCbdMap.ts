@@ -23,7 +23,7 @@ import {
   type Pt2,
 } from "./cbdData";
 import { CBD_BUILDINGS, type CbdBuildingDef } from "./osmBuildings";
-import { createWodongaCbdSpatialQuery, createWodongaCbdTrackData } from "./trackData";
+import { createWodongaCbdTrackAndQuery } from "./trackData";
 
 // --- Geometry helper utilities ---
 
@@ -101,6 +101,45 @@ function addExtrudedPoly(
   g.translate(0, yBase, 0);
   bucket.push(colorizeGeo(g, hex));
   g.dispose();
+}
+
+function addFlatQuad(
+  bucket: THREE.BufferGeometry[],
+  w: number,
+  d: number,
+  x: number,
+  y: number,
+  z: number,
+  hex: string,
+  rotY = 0,
+) {
+  const g = new THREE.PlaneGeometry(w, d);
+  g.rotateX(-Math.PI * 0.5);
+  if (rotY) g.rotateY(rotY);
+  g.translate(x, y, z);
+  bucket.push(colorizeGeo(g, hex));
+  g.dispose();
+}
+
+function addFlatRibbonSegment(
+  bucket: THREE.BufferGeometry[],
+  a: Pt2,
+  b: Pt2,
+  width: number,
+  y: number,
+  hex: string,
+  latOffset = 0,
+) {
+  const dx = b[0] - a[0];
+  const dz = b[1] - a[1];
+  const len = Math.hypot(dx, dz);
+  if (len < 0.05) return;
+  const nx = -dz / len;
+  const nz = dx / len;
+  const mx = (a[0] + b[0]) * 0.5 + nx * latOffset;
+  const mz = (a[1] + b[1]) * 0.5 + nz * latOffset;
+  const yaw = Math.atan2(dx, dz);
+  addFlatQuad(bucket, width, len + 0.35, mx, y, mz, hex, yaw);
 }
 
 function addRibbonSegment(
@@ -349,17 +388,17 @@ function appendHeroLandmarks(bucket: THREE.BufferGeometry[]) {
   addBox(bucket, 9.5, 1.15, 0.65, wx - 4.5, 0.58, wz + 9.2, "#9E4F3D", 0.35);
   addBox(bucket, 5.2, 0.45, 0.72, wx - 4.5, 0.78, wz + 9.2, "#EAE6DC", 0.35);
 
-  // 2. THE CUBE WODONGA (+32.5, +138.8) — civic cultural plaza, white square-grid facade,
-  // pink/magenta pixel mosaic, dark charcoal horizontal louvres, angled dark steel struts, rear flytower
-  addBox(bucket, 28.0, 0.14, 48.0, 4.0, 0.07, 134.0, "#D4D6D2", -0.45); // light-grey civic plaza
+  // 2. THE CUBE WODONGA (+32.5, +138.8) — civic cultural plaza (placed in staticRoads to avoid shadow acne),
+  // white square-grid facade, pink/magenta pixel mosaic, dark charcoal horizontal louvres, angled dark steel struts, rear flytower
   addBox(bucket, 26.0, 9.2, 22.0, 28.0, 4.6, 138.0, "#ECEEEB", -0.45); // main white volume
   addBox(bucket, 16.0, 14.5, 16.0, 38.0, 7.25, 143.0, "#DCE0DC", -0.45); // taller rear flytower
-  addBox(bucket, 11.0, 3.2, 0.45, 17.5, 6.8, 132.5, "#C84B9B", -0.45); // magenta pixel mosaic panel
-  addBox(bucket, 8.5, 5.8, 0.55, 22.2, 6.0, 128.5, "#33373D", -0.45); // dark charcoal louvre screen (flush)
-  addBox(bucket, 24.0, 3.6, 0.45, 16.5, 1.8, 132.0, "#4B5D6E", -0.45); // ground-floor recessed glazing
-  // Angled dark steel structural struts
+  addBox(bucket, 0.45, 3.2, 10.5, 14.64, 6.8, 135.43, "#C84B9B", -0.45); // magenta pixel mosaic panel (flush west facade)
+  addBox(bucket, 0.55, 5.8, 8.5, 18.55, 6.0, 127.33, "#33373D", -0.45); // dark charcoal louvre screen (flush west facade)
+  addBox(bucket, 0.45, 3.6, 20.5, 16.20, 1.8, 132.30, "#4B5D6E", -0.45); // ground-floor recessed glazing (flush west facade)
+  // Angled dark steel structural struts along the west awning edge
   for (let i = -2; i <= 2; i++) {
-    addBox(bucket, 0.32, 4.6, 0.32, 13.5 + i * 2.1, 2.2, 127.0 + i * 4.4, "#2E3238", -0.45, 0, 0.22);
+    const lz = i * 4.0;
+    addBox(bucket, 0.32, 4.6, 0.32, 15.21 - 0.435 * lz, 2.2, 131.82 + 0.900 * lz, "#2E3238", -0.45, 0, 0.22);
   }
 
   // 3. HYPHEN — WODONGA LIBRARY GALLERY (-4.2, +196.9)
@@ -513,8 +552,7 @@ export function buildWodongaCbdMap(options?: MapBuildOptions): BuiltMap {
   const tw = options?.scale?.trackWidthScale ?? DEFAULT_SCALE_OVERRIDES.trackWidthScale;
   const showRaceLine = options?.showRaceLine ?? true;
 
-  const track = createWodongaCbdTrackData(options?.scale);
-  const spatial = createWodongaCbdSpatialQuery(options?.scale);
+  const { track, spatialQuery: spatial } = createWodongaCbdTrackAndQuery(options?.scale);
 
   const root = new THREE.Group();
   root.name = "WodongaCbdMap";
@@ -529,10 +567,21 @@ export function buildWodongaCbdMap(options?: MapBuildOptions): BuiltMap {
     metalness: 0.04,
     flatShading: true,
   });
-  disposables.push(matteMat);
+  // Dedicated polygonOffset material for flat road markings: eliminates z-fighting & shadow-acne at all distances
+  const markingsMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.90,
+    metalness: 0.02,
+    flatShading: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  disposables.push(matteMat, markingsMat);
 
   const staticGround: THREE.BufferGeometry[] = [];
   const staticRoads: THREE.BufferGeometry[] = [];
+  const staticMarkings: THREE.BufferGeometry[] = [];
   const staticBuildings: THREE.BufferGeometry[] = [];
 
   // 1. Base terrain & urban lawns (Meadow Green + Civic/Park lawns + Carparks)
@@ -554,7 +603,7 @@ export function buildWodongaCbdMap(options?: MapBuildOptions): BuiltMap {
   addBox(staticGround, 78, 0.05, 48, 22, 0.01, -210, "#9EA3A8"); // Mann Central Plaza apron
   addBox(staticGround, 48, 0.05, 40, 48, 0.01, 95, "#8E9298", -0.49); // Civic Car Park (between Council & The Cube)
 
-  // Woodland Grove Civic Park lawn (between High St & Hovell St, z = 110..195)
+  // Woodland Grove Civic Park lawn (between High St & Hovell St, z = 110..195) — top 0.045m cleanly below 0.06m asphalt
   addExtrudedPoly(
     staticGround,
     [
@@ -563,10 +612,13 @@ export function buildWodongaCbdMap(options?: MapBuildOptions): BuiltMap {
       [-52, 198],
       [-70, 198],
     ],
-    0.06,
+    0.045,
     0.0,
     "#92B85B",
   );
+
+  // The Cube civic plaza pad (castShadow=false in staticRoads so flat slab has zero self-shadowing acne)
+  addBox(staticRoads, 28.0, 0.14, 48.0, 4.0, 0.07, 134.0, "#D4D6D2", -0.45);
 
   // 2. Road Carriageways, Concrete Curbs, Footpaths (Red Brick vs Grey Paver), Medians & Bike Lanes
   for (const road of CBD_ROADS) {
@@ -590,10 +642,10 @@ export function buildWodongaCbdMap(options?: MapBuildOptions): BuiltMap {
       addRibbonSegment(staticRoads, a, b, fpW, 0.16, 0.0, leftColor, -(roadW * 0.5 + 0.32 + fpW * 0.5));
       addRibbonSegment(staticRoads, a, b, fpW, 0.16, 0.0, rightColor, roadW * 0.5 + 0.32 + fpW * 0.5);
 
-      // Elgin Blvd green-painted kerbside bike lanes
+      // Elgin Blvd green-painted kerbside bike lanes (flat upward quad in RoadMarkings)
       if (road.hasBikeLanes) {
-        addRibbonSegment(staticRoads, a, b, 1.15, 0.02, 0.055, "#3E8E5A", -(roadW * 0.5 - 0.9));
-        addRibbonSegment(staticRoads, a, b, 1.15, 0.02, 0.055, "#3E8E5A", roadW * 0.5 - 0.9);
+        addFlatRibbonSegment(staticMarkings, a, b, 1.15, 0.068, "#3E8E5A", -(roadW * 0.5 - 0.9));
+        addFlatRibbonSegment(staticMarkings, a, b, 1.15, 0.068, "#3E8E5A", roadW * 0.5 - 0.9);
       }
     }
 
@@ -602,21 +654,21 @@ export function buildWodongaCbdMap(options?: MapBuildOptions): BuiltMap {
     dashes.forEach((s) => {
       if (CBD_CROSSWALKS.some((cw) => Math.hypot(s.x - cw.x, s.z - cw.z) < 5.5)) return;
       if (!road.median) {
-        addBox(staticRoads, 0.16, 0.02, 2.8, s.x, 0.07, s.z, "#EEF0F2", s.yaw);
+        addFlatQuad(staticMarkings, 0.16, 2.8, s.x, 0.072, s.z, "#EEF0F2", s.yaw);
       } else {
         const nx = -s.dirZ;
         const nz = s.dirX;
         const laneOff = roadW * 0.25;
-        addBox(staticRoads, 0.14, 0.02, 2.4, s.x - nx * laneOff, 0.07, s.z - nz * laneOff, "#E8EBEE", s.yaw);
-        addBox(staticRoads, 0.14, 0.02, 2.4, s.x + nx * laneOff, 0.07, s.z + nz * laneOff, "#E8EBEE", s.yaw);
+        addFlatQuad(staticMarkings, 0.14, 2.4, s.x - nx * laneOff, 0.072, s.z - nz * laneOff, "#E8EBEE", s.yaw);
+        addFlatQuad(staticMarkings, 0.14, 2.4, s.x + nx * laneOff, 0.072, s.z + nz * laneOff, "#E8EBEE", s.yaw);
       }
       // Nose-in angled parking bay lines
       if (road.hasAngledParking === "both") {
         const nx = -s.dirZ;
         const nz = s.dirX;
         const pOff = roadW * 0.5 - 1.4;
-        addBox(staticRoads, 2.4, 0.02, 0.12, s.x - nx * pOff, 0.07, s.z - nz * pOff, "#DDE0E4", s.yaw + 0.35);
-        addBox(staticRoads, 2.4, 0.02, 0.12, s.x + nx * pOff, 0.07, s.z + nz * pOff, "#DDE0E4", s.yaw - 0.35);
+        addFlatQuad(staticMarkings, 2.4, 0.12, s.x - nx * pOff, 0.072, s.z - nz * pOff, "#DDE0E4", s.yaw + 0.35);
+        addFlatQuad(staticMarkings, 2.4, 0.12, s.x + nx * pOff, 0.072, s.z + nz * pOff, "#DDE0E4", s.yaw - 0.35);
       }
     });
 
@@ -660,11 +712,11 @@ export function buildWodongaCbdMap(options?: MapBuildOptions): BuiltMap {
       // Kidney-shaped terracotta-brick raised garden bed in center of Lawrence St Roundabout
       addCyl(staticRoads, 11.5, 11.8, 0.42, 16, rab.cx + 1.0, 0.21, rab.cz + 1.5, "#A85640");
       addCyl(staticRoads, 10.6, 10.6, 0.46, 16, rab.cx + 1.0, 0.23, rab.cz + 1.5, "#5E7642");
-      // Dashed circulating lane ring (2 lanes)
+      // Dashed circulating lane ring (2 lanes, flat upward quads in RoadMarkings)
       const midR = (rab.innerRadius + rab.apronWidth + rab.outerRadius) * 0.5;
       for (let k = 0; k < 28; k++) {
         const a = (k / 28) * Math.PI * 2;
-        addBox(staticRoads, 0.18, 0.02, 2.4, rab.cx + Math.cos(a) * midR, 0.07, rab.cz + Math.sin(a) * midR, "#EEF0F2", -a);
+        addFlatQuad(staticMarkings, 0.18, 2.4, rab.cx + Math.cos(a) * midR, 0.072, rab.cz + Math.sin(a) * midR, "#EEF0F2", -a);
       }
     } else {
       // Clipped circular green box hedge around the Canary Island date palm
@@ -680,7 +732,7 @@ export function buildWodongaCbdMap(options?: MapBuildOptions): BuiltMap {
       const off = (i - (stripes - 1) * 0.5) * 1.15;
       const sx = cw.x + Math.cos(cw.yaw) * off;
       const sz = cw.z - Math.sin(cw.yaw) * off;
-      addBox(staticRoads, 0.58, 0.02, cw.length, sx, 0.075, sz, "#F4F5F6", cw.yaw);
+      addFlatQuad(staticMarkings, 0.58, cw.length, sx, 0.076, sz, "#F4F5F6", cw.yaw);
     }
     if (cw.hasBeacons) {
       const bx = cw.x - Math.cos(cw.yaw) * (cw.width * 0.55);
@@ -691,7 +743,7 @@ export function buildWodongaCbdMap(options?: MapBuildOptions): BuiltMap {
   }
 
   if (showRaceLine) {
-    // Checkered start/finish line on High Street northbound (y = 0.08)
+    // Checkered start/finish line on High Street northbound (flat upward quads at y = 0.080)
     const fin = track.checkpoints[0];
     const fx = fin.center.x / ws;
     const fz = fin.center.z / ws;
@@ -699,13 +751,12 @@ export function buildWodongaCbdMap(options?: MapBuildOptions): BuiltMap {
     for (let r = 0; r < 2; r++) {
       for (let c = 0; c < cols; c++) {
         const isWhite = (r + c) % 2 === 0;
-        addBox(
-          staticRoads,
+        addFlatQuad(
+          staticMarkings,
           0.8,
-          0.025,
           0.8,
           fx + (c - (cols - 1) * 0.5) * 0.8,
-          0.08,
+          0.080,
           fz + (r - 0.5) * 0.8,
           isWhite ? "#F7F7F2" : "#2E3238",
         );
@@ -722,16 +773,17 @@ export function buildWodongaCbdMap(options?: MapBuildOptions): BuiltMap {
   // Merge each static bucket into a single draw call!
   let totalTris = 0;
   let drawCalls = 0;
-  for (const [name, bucket, castShadow] of [
-    ["Ground", staticGround, false],
-    ["RoadsAndCurbs", staticRoads, false],
-    ["BuildingsAndLandmarks", staticBuildings, true],
+  for (const [name, bucket, mat, castShadow] of [
+    ["Ground", staticGround, matteMat, false],
+    ["RoadsAndCurbs", staticRoads, matteMat, false],
+    ["RoadMarkings", staticMarkings, markingsMat, false],
+    ["BuildingsAndLandmarks", staticBuildings, matteMat, true],
   ] as const) {
     if (bucket.length === 0) continue;
     const merged = mergeGeometries(bucket, false);
     bucket.forEach((g) => g.dispose());
     if (!merged) continue;
-    const mesh = new THREE.Mesh(merged, matteMat);
+    const mesh = new THREE.Mesh(merged, mat);
     mesh.name = name;
     mesh.receiveShadow = true;
     mesh.castShadow = castShadow;

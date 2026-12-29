@@ -1,0 +1,19 @@
+{
+  "name": "@dbr/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Dong Boys Racing — Wodonga 3690 native desktop app with built-in LAN co-op server",
+  "author": "Dong Boys Racing",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "pack": "electron-builder --dir",
+    "dist:mac": "electron-builder --mac",
+    "dist:win": "electron-builder --win",
+    "dist:linux": "electron-builder --linux"
+  },
+  "devDependencies": {
+    "electron": "^34.2.0",
+    "electron-builder": "^25.1.8"
+  }
+}

@@ -46,6 +46,270 @@ const C = {
   sailWhite: 0xf2f2ec,
 };
 
+const FOLIAGE_PROP_IDS = new Set<PropId>(["gum_tree", "deciduous_tree", "pine_tree", "bush_cluster"]);
+
+interface StylizedCanopyOpts {
+  r: number;
+  detail?: 0 | 1;
+  octa?: boolean;
+  tx?: number;
+  ty?: number;
+  tz?: number;
+  sx?: number;
+  sy?: number;
+  sz?: number;
+  rx?: number;
+  ry?: number;
+  rz?: number;
+  shadowHex: number;
+  midHex: number;
+  sunlitHex: number;
+  canopyMinY: number;
+  canopyMaxY: number;
+  seed: number;
+  ripple?: number;
+}
+
+/**
+ * Build a clean, flat-shaded low-poly faceted canopy cluster with deterministic
+ * organic sculpting and a warm sunlit vertical vertex-color gradient
+ * (`#7CA84A` sunlit crown -> `#4C752E` soft shaded underside).
+ */
+function buildStylizedCanopyLobe(o: StylizedCanopyOpts): THREE.BufferGeometry {
+  const baseGeo = o.octa
+    ? new THREE.OctahedronGeometry(o.r, o.detail ?? 1)
+    : new THREE.IcosahedronGeometry(o.r, o.detail ?? 1);
+  const geo = baseGeo.index ? baseGeo.toNonIndexed() : baseGeo;
+  if (geo.getAttribute("uv")) geo.deleteAttribute("uv");
+
+  const pos = geo.getAttribute("position") as THREE.BufferAttribute;
+  const ripple = o.ripple ?? 0.085;
+  const phase = o.seed * 1.37;
+
+  // Sculpt purely as a function of vertex direction so shared corners stay watertight
+  for (let i = 0; i < pos.count; i++) {
+    let vx = pos.getX(i);
+    let vy = pos.getY(i);
+    let vz = pos.getZ(i);
+    const len = Math.hypot(vx, vy, vz) || 1;
+    const ny = vy / len;
+    const az = Math.atan2(vz, vx);
+    const eq = Math.sqrt(Math.max(0, 1 - ny * ny));
+
+    const radialScale =
+      1.0 +
+      ripple *
+        eq *
+        (0.6 * Math.sin(3 * az + phase) * Math.cos(2 * ny + phase * 0.5) +
+          0.4 * Math.cos(2 * az - phase * 1.3 + ny * 2.3));
+
+    vx *= radialScale;
+    vz *= radialScale;
+    vy *= 1.0 + ripple * 0.35 * Math.sin(2 * az + phase) * eq;
+    pos.setXYZ(i, vx, vy, vz);
+  }
+
+  geo.scale(o.sx ?? 1, o.sy ?? 1, o.sz ?? 1);
+  if (o.rx) geo.rotateX(o.rx);
+  if (o.ry) geo.rotateY(o.ry);
+  if (o.rz) geo.rotateZ(o.rz);
+  geo.translate(o.tx ?? 0, o.ty ?? 0, o.tz ?? 0);
+  geo.computeVertexNormals();
+
+  // Warm sunlit vertical gradient across flat-shaded facets (zero dark/black underside crush)
+  const norm = geo.getAttribute("normal") as THREE.BufferAttribute;
+  const cShadow = new THREE.Color(o.shadowHex);
+  const cMid = new THREE.Color(o.midHex);
+  const cSun = new THREE.Color(o.sunlitHex);
+  const tmp = new THREE.Color();
+  const colors = new Float32Array(pos.count * 3);
+  const ySpan = Math.max(0.1, o.canopyMaxY - o.canopyMinY);
+
+  for (let i = 0; i < pos.count; i++) {
+    const wy = pos.getY(i);
+    const nx = norm.getX(i);
+    const ny = norm.getY(i);
+    const nz = norm.getZ(i);
+
+    const tGlobal = Math.max(0, Math.min(1, (wy - o.canopyMinY) / ySpan));
+    const tNormal = Math.max(0, Math.min(1, ny * 0.5 + 0.5));
+    const sunDot = Math.max(0, nx * 0.32 + ny * 0.86 - nz * 0.36);
+    const t = Math.max(0, Math.min(1, tGlobal * 0.56 + tNormal * 0.28 + sunDot * 0.16));
+
+    if (t < 0.5) {
+      tmp.copy(cShadow).lerp(cMid, t * 2);
+    } else {
+      tmp.copy(cMid).lerp(cSun, (t - 0.5) * 2);
+    }
+
+    colors[i * 3] = tmp.r;
+    colors[i * 3 + 1] = tmp.g;
+    colors[i * 3 + 2] = tmp.b;
+  }
+
+  geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  return geo;
+}
+
+interface PineTierOpts {
+  rBottom: number;
+  rTop: number;
+  h: number;
+  seg: number;
+  tx?: number;
+  ty: number;
+  tz?: number;
+  ry?: number;
+  scallop?: number;
+  shadowHex: number;
+  midHex: number;
+  sunlitHex: number;
+  canopyMinY: number;
+  canopyMaxY: number;
+  seed: number;
+}
+
+/** Build a clean flat-shaded faceted conifer tier with sunlit vertical vertex-color gradient. */
+function buildStylizedPineTier(o: PineTierOpts): THREE.BufferGeometry {
+  const baseGeo = new THREE.CylinderGeometry(o.rTop, o.rBottom, o.h, o.seg, 1, false);
+  const geo = baseGeo.toNonIndexed();
+  if (geo.getAttribute("uv")) geo.deleteAttribute("uv");
+
+  const pos = geo.getAttribute("position") as THREE.BufferAttribute;
+  const halfH = o.h * 0.5;
+  const scallop = o.scallop ?? 0.08;
+  const phase = o.seed * 1.19;
+
+  for (let i = 0; i < pos.count; i++) {
+    let vx = pos.getX(i);
+    let vy = pos.getY(i);
+    let vz = pos.getZ(i);
+    const r = Math.hypot(vx, vz);
+    if (r > 0.001) {
+      const hNorm = (vy + halfH) / o.h;
+      const az = Math.atan2(vz, vx);
+      const flare = 1.0 + scallop * (1.0 - hNorm * 0.7) * Math.sin(3 * az + phase);
+      vx *= flare;
+      vz *= flare;
+      vy += Math.cos(2 * az - phase) * scallop * 0.25 * (1.0 - hNorm);
+      pos.setXYZ(i, vx, vy, vz);
+    }
+  }
+
+  if (o.ry) geo.rotateY(o.ry);
+  geo.translate(o.tx ?? 0, o.ty, o.tz ?? 0);
+  geo.computeVertexNormals();
+
+  const norm = geo.getAttribute("normal") as THREE.BufferAttribute;
+  const cShadow = new THREE.Color(o.shadowHex);
+  const cMid = new THREE.Color(o.midHex);
+  const cSun = new THREE.Color(o.sunlitHex);
+  const tmp = new THREE.Color();
+  const colors = new Float32Array(pos.count * 3);
+  const ySpan = Math.max(0.1, o.canopyMaxY - o.canopyMinY);
+
+  for (let i = 0; i < pos.count; i++) {
+    const wy = pos.getY(i);
+    const ny = norm.getY(i);
+    const tGlobal = Math.max(0, Math.min(1, (wy - o.canopyMinY) / ySpan));
+    const tNormal = Math.max(0, Math.min(1, ny * 0.5 + 0.5));
+    const t = Math.max(0, Math.min(1, tGlobal * 0.68 + tNormal * 0.32));
+
+    if (t < 0.5) {
+      tmp.copy(cShadow).lerp(cMid, t * 2);
+    } else {
+      tmp.copy(cMid).lerp(cSun, (t - 0.5) * 2);
+    }
+
+    colors[i * 3] = tmp.r;
+    colors[i * 3 + 1] = tmp.g;
+    colors[i * 3 + 2] = tmp.b;
+  }
+
+  geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  return geo;
+}
+
+interface StylizedBranchOpts {
+  rt: number;
+  rb: number;
+  h: number;
+  radSeg: number;
+  hSeg?: number;
+  tx?: number;
+  ty?: number;
+  tz?: number;
+  rx?: number;
+  ry?: number;
+  rz?: number;
+  baseHex: number;
+  topHex: number;
+  rootFlare?: number;
+  curveX?: number;
+  curveZ?: number;
+  seed?: number;
+}
+
+/** Build a clean flat-shaded low-poly trunk/branch limb with gentle vertical tonal shading. */
+function buildStylizedBranch(o: StylizedBranchOpts): THREE.BufferGeometry {
+  const baseGeo = new THREE.CylinderGeometry(o.rt, o.rb, o.h, o.radSeg, o.hSeg ?? 1, false);
+  const geo = baseGeo.toNonIndexed();
+  if (geo.getAttribute("uv")) geo.deleteAttribute("uv");
+
+  const pos = geo.getAttribute("position") as THREE.BufferAttribute;
+  const halfH = o.h * 0.5;
+  const flare = o.rootFlare ?? 0;
+  const curveX = o.curveX ?? 0;
+  const curveZ = o.curveZ ?? 0;
+
+  for (let i = 0; i < pos.count; i++) {
+    let vx = pos.getX(i);
+    const vy = pos.getY(i);
+    let vz = pos.getZ(i);
+    const hNorm = (vy + halfH) / o.h;
+
+    if (flare > 0 && hNorm < 0.35) {
+      const f = 1.0 - hNorm / 0.35;
+      const az = Math.atan2(vz, vx);
+      const buttress = 1.0 + flare * f * f * (0.78 + 0.22 * Math.cos(3 * az + (o.seed ?? 1)));
+      vx *= buttress;
+      vz *= buttress;
+    }
+    const bend = Math.sin(hNorm * Math.PI);
+    vx += curveX * bend;
+    vz += curveZ * bend;
+    pos.setXYZ(i, vx, vy, vz);
+  }
+
+  if (o.rx) geo.rotateX(o.rx);
+  if (o.ry) geo.rotateY(o.ry);
+  if (o.rz) geo.rotateZ(o.rz);
+  geo.translate(o.tx ?? 0, o.ty ?? 0, o.tz ?? 0);
+  geo.computeVertexNormals();
+
+  const cBase = new THREE.Color(o.baseHex);
+  const cTop = new THREE.Color(o.topHex);
+  const tmp = new THREE.Color();
+  const colors = new Float32Array(pos.count * 3);
+
+  for (let i = 0; i < pos.count; i++) {
+    const wy = pos.getY(i);
+    const t = Math.max(0, Math.min(1, wy / 4.2));
+    tmp.copy(cBase).lerp(cTop, t);
+    // Gentle soft ground-contact shade at root collar (never harsh black)
+    if (wy < 0.55) {
+      tmp.multiplyScalar(0.92 + 0.08 * Math.max(0, wy / 0.55));
+    }
+
+    colors[i * 3] = tmp.r;
+    colors[i * 3 + 1] = tmp.g;
+    colors[i * 3 + 2] = tmp.b;
+  }
+
+  geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  return geo;
+}
+
 function paint(
   geo: THREE.BufferGeometry,
   colorHex: number,
@@ -132,39 +396,182 @@ function ico(r: number, detail: number, color: number, opts?: Parameters<typeof 
 
 function buildGeometryFor(id: PropId): THREE.BufferGeometry {
   switch (id) {
-    // ── Foliage & Nature ────────────────────────────────────────────────────
+    // ── Foliage & Nature (Clean flat-shaded stylized low-poly clusters, warm sunlit gradients) ──
     case "pine_tree":
       return finalize([
-        cyl(0.28, 0.4, 2.0, 6, C.deepBark, { ty: 1.0 }),
-        cone(2.2, 3.0, 6, C.oliveCanopy, { ty: 2.9, jitter: 0.14, seed: 1 }),
-        cone(1.75, 2.7, 6, C.sagePine, { ty: 4.5, ry: 0.45, jitter: 0.11, seed: 2 }),
-        cone(1.2, 2.3, 6, C.sagePine, { ty: 6.0, ry: 0.9, jitter: 0.08, seed: 3 }),
+        // Warm cedar trunk (#6E533E)
+        buildStylizedBranch({
+          rt: 0.18, rb: 0.42, h: 4.4, radSeg: 6, hSeg: 2,
+          ty: 2.2, baseHex: 0x624835, topHex: 0x775b45, rootFlare: 0.24, seed: 3,
+        }),
+        // 4 clean faceted low-poly conifer tiers with warm sunlit vertical gradient
+        buildStylizedPineTier({
+          rBottom: 2.28, rTop: 0.76, h: 2.05, seg: 7, ty: 2.75, scallop: 0.08,
+          shadowHex: 0x4c752e, midHex: 0x638e3c, sunlitHex: 0x7ca84a,
+          canopyMinY: 1.7, canopyMaxY: 7.4, seed: 101,
+        }),
+        buildStylizedPineTier({
+          rBottom: 1.88, rTop: 0.58, h: 1.95, seg: 7, tx: 0.05, ty: 4.10, tz: -0.04, ry: 0.48, scallop: 0.075,
+          shadowHex: 0x4e7830, midHex: 0x66923e, sunlitHex: 0x7fab4c,
+          canopyMinY: 1.7, canopyMaxY: 7.4, seed: 102,
+        }),
+        buildStylizedPineTier({
+          rBottom: 1.44, rTop: 0.36, h: 1.82, seg: 7, tx: -0.04, ty: 5.38, tz: 0.04, ry: 0.96, scallop: 0.065,
+          shadowHex: 0x517c32, midHex: 0x6a9641, sunlitHex: 0x82ae4e,
+          canopyMinY: 1.7, canopyMaxY: 7.4, seed: 103,
+        }),
+        buildStylizedPineTier({
+          rBottom: 0.96, rTop: 0.03, h: 1.65, seg: 6, ty: 6.62, ry: 1.45, scallop: 0.05,
+          shadowHex: 0x548034, midHex: 0x6e9a44, sunlitHex: 0x86b252,
+          canopyMinY: 1.7, canopyMaxY: 7.4, seed: 104,
+        }),
       ]);
 
     case "gum_tree":
       return finalize([
-        cyl(0.26, 0.45, 3.8, 6, C.gumBark, { ty: 1.85, rz: 0.06 }),
-        cyl(0.14, 0.2, 2.2, 5, C.gumBark, { tx: 0.85, ty: 3.9, rz: -0.58 }),
-        cyl(0.13, 0.18, 1.9, 5, C.gumBark, { tx: -0.75, ty: 3.7, rz: 0.52 }),
-        ico(1.85, 0, C.oliveCanopy, { tx: 0.1, ty: 5.5, sy: 0.62, jitter: 0.22, seed: 11 }),
-        ico(1.4, 0, C.gumLeaf, { tx: 1.4, ty: 5.1, sy: 0.58, jitter: 0.18, seed: 12 }),
-        ico(1.3, 0, C.sagePine, { tx: -1.25, ty: 4.9, sy: 0.6, jitter: 0.18, seed: 13 }),
-        ico(1.25, 0, C.gumLeaf, { tx: 0.2, ty: 6.3, sy: 0.55, jitter: 0.16, seed: 14 }),
+        // Pale cream-grey smooth eucalyptus forked trunk (#C8C0B2)
+        buildStylizedBranch({
+          rt: 0.30, rb: 0.48, h: 2.8, radSeg: 6, hSeg: 2,
+          tx: 0.0, ty: 1.35, tz: 0.0, rz: 0.06, curveX: 0.12, curveZ: -0.06,
+          baseHex: 0xbcb3a4, topHex: 0xc8c0b2, rootFlare: 0.28, seed: 11,
+        }),
+        buildStylizedBranch({
+          rt: 0.16, rb: 0.28, h: 2.35, radSeg: 5, hSeg: 1,
+          tx: -0.18, ty: 3.65, tz: 0.05, rz: 0.18, rx: 0.08,
+          baseHex: 0xc4bcb0, topHex: 0xd1cabd, seed: 12,
+        }),
+        buildStylizedBranch({
+          rt: 0.11, rb: 0.20, h: 2.45, radSeg: 5, hSeg: 1,
+          tx: 0.88, ty: 3.78, tz: 0.32, rz: -0.62, rx: 0.22,
+          baseHex: 0xc2bab0, topHex: 0xd0c9bc, seed: 13,
+        }),
+        buildStylizedBranch({
+          rt: 0.10, rb: 0.19, h: 2.25, radSeg: 5, hSeg: 1,
+          tx: -0.92, ty: 3.62, tz: -0.28, rz: 0.58, rx: -0.20,
+          baseHex: 0xc0b8ac, topHex: 0xcec7ba, seed: 14,
+        }),
+        buildStylizedBranch({
+          rt: 0.09, rb: 0.16, h: 1.95, radSeg: 5, hSeg: 1,
+          tx: 0.18, ty: 4.05, tz: -0.78, rx: -0.52, rz: -0.14,
+          baseHex: 0xc4bcb0, topHex: 0xd2cbbe, seed: 15,
+        }),
+        // 6 sculpted flat-shaded low-poly eucalyptus crown clusters (#7CA84A -> #4C752E)
+        buildStylizedCanopyLobe({
+          r: 1.88, detail: 1, tx: 0.05, ty: 5.55, tz: 0.0, sx: 1.12, sy: 0.62, sz: 1.06,
+          shadowHex: 0x4c752e, midHex: 0x65903d, sunlitHex: 0x7ca84a,
+          canopyMinY: 4.0, canopyMaxY: 7.2, seed: 201, ripple: 0.09,
+        }),
+        buildStylizedCanopyLobe({
+          r: 1.48, detail: 1, tx: 1.62, ty: 5.15, tz: 0.52, sx: 1.12, sy: 0.58, sz: 0.98, rz: -0.10,
+          shadowHex: 0x4c752e, midHex: 0x67923f, sunlitHex: 0x7faa4c,
+          canopyMinY: 4.0, canopyMaxY: 7.2, seed: 202, ripple: 0.09,
+        }),
+        buildStylizedCanopyLobe({
+          r: 1.42, detail: 1, tx: -1.55, ty: 4.98, tz: -0.40, sx: 1.10, sy: 0.58, sz: 1.0, rz: 0.10,
+          shadowHex: 0x4a722d, midHex: 0x638d3b, sunlitHex: 0x7aa548,
+          canopyMinY: 4.0, canopyMaxY: 7.2, seed: 203, ripple: 0.09,
+        }),
+        buildStylizedCanopyLobe({
+          r: 1.35, octa: true, detail: 1, tx: 0.35, ty: 5.28, tz: -1.34, sx: 1.08, sy: 0.58, sz: 1.02,
+          shadowHex: 0x4c752e, midHex: 0x65903d, sunlitHex: 0x7ca84a,
+          canopyMinY: 4.0, canopyMaxY: 7.2, seed: 204, ripple: 0.08,
+        }),
+        buildStylizedCanopyLobe({
+          r: 1.30, octa: true, detail: 1, tx: -0.54, ty: 5.08, tz: 1.28, sx: 1.06, sy: 0.56, sz: 1.04,
+          shadowHex: 0x4b742e, midHex: 0x648f3c, sunlitHex: 0x7ca84a,
+          canopyMinY: 4.0, canopyMaxY: 7.2, seed: 205, ripple: 0.08,
+        }),
+        buildStylizedCanopyLobe({
+          r: 1.34, octa: true, detail: 1, tx: -0.10, ty: 6.38, tz: 0.10, sx: 1.10, sy: 0.60, sz: 1.04,
+          shadowHex: 0x527d33, midHex: 0x6d9843, sunlitHex: 0x84b050,
+          canopyMinY: 4.0, canopyMaxY: 7.2, seed: 207, ripple: 0.08,
+        }),
       ]);
 
     case "deciduous_tree":
       return finalize([
-        cyl(0.28, 0.42, 2.8, 6, C.deepBark, { ty: 1.4 }),
-        ico(2.2, 1, C.decidDark, { tx: 0, ty: 4.2, sy: 0.84, jitter: 0.18, seed: 21 }),
-        ico(1.55, 0, C.decidLight, { tx: 0.95, ty: 4.85, sy: 0.8, jitter: 0.16, seed: 22 }),
-        ico(1.4, 0, C.decidLight, { tx: -0.95, ty: 4.5, sy: 0.8, jitter: 0.15, seed: 23 }),
+        // Warm cedar trunk + 3 forked limbs (#6E533E)
+        buildStylizedBranch({
+          rt: 0.30, rb: 0.48, h: 2.65, radSeg: 6, hSeg: 2,
+          ty: 1.32, curveX: -0.06, curveZ: 0.05,
+          baseHex: 0x624835, topHex: 0x745843, rootFlare: 0.28, seed: 21,
+        }),
+        buildStylizedBranch({
+          rt: 0.11, rb: 0.19, h: 1.75, radSeg: 5, hSeg: 1,
+          tx: 0.58, ty: 3.05, tz: 0.28, rz: -0.52, rx: 0.24,
+          baseHex: 0x6a4f3b, topHex: 0x785c46, seed: 22,
+        }),
+        buildStylizedBranch({
+          rt: 0.11, rb: 0.19, h: 1.70, radSeg: 5, hSeg: 1,
+          tx: -0.62, ty: 2.98, tz: -0.22, rz: 0.54, rx: -0.20,
+          baseHex: 0x6a4f3b, topHex: 0x785c46, seed: 23,
+        }),
+        buildStylizedBranch({
+          rt: 0.10, rb: 0.17, h: 1.65, radSeg: 5, hSeg: 1,
+          tx: 0.05, ty: 3.12, tz: -0.55, rx: -0.48,
+          baseHex: 0x6a4f3b, topHex: 0x785c46, seed: 24,
+        }),
+        // 6 sculpted flat-shaded low-poly deciduous crown clusters (#7CA84A -> #4C752E)
+        buildStylizedCanopyLobe({
+          r: 1.92, detail: 1, tx: 0.0, ty: 4.58, tz: 0.0, sx: 1.04, sy: 0.80, sz: 1.02,
+          shadowHex: 0x4c752e, midHex: 0x64903c, sunlitHex: 0x7ca84a,
+          canopyMinY: 3.0, canopyMaxY: 6.7, seed: 301, ripple: 0.08,
+        }),
+        buildStylizedCanopyLobe({
+          r: 1.46, detail: 1, tx: 1.28, ty: 4.45, tz: 0.44, sx: 1.04, sy: 0.78, sz: 1.0,
+          shadowHex: 0x4c752e, midHex: 0x67933e, sunlitHex: 0x80ac4d,
+          canopyMinY: 3.0, canopyMaxY: 6.7, seed: 302, ripple: 0.08,
+        }),
+        buildStylizedCanopyLobe({
+          r: 1.42, detail: 1, tx: -1.26, ty: 4.35, tz: -0.32, sx: 1.02, sy: 0.78, sz: 1.02,
+          shadowHex: 0x4a722d, midHex: 0x628d3a, sunlitHex: 0x7aa548,
+          canopyMinY: 3.0, canopyMaxY: 6.7, seed: 303, ripple: 0.08,
+        }),
+        buildStylizedCanopyLobe({
+          r: 1.38, octa: true, detail: 1, tx: 0.24, ty: 4.50, tz: -1.22, sx: 1.04, sy: 0.76, sz: 1.0,
+          shadowHex: 0x4c752e, midHex: 0x64903c, sunlitHex: 0x7ca84a,
+          canopyMinY: 3.0, canopyMaxY: 6.7, seed: 304, ripple: 0.08,
+        }),
+        buildStylizedCanopyLobe({
+          r: 1.34, octa: true, detail: 1, tx: -0.34, ty: 4.28, tz: 1.20, sx: 1.02, sy: 0.74, sz: 1.02,
+          shadowHex: 0x4b742e, midHex: 0x638e3b, sunlitHex: 0x7ca84a,
+          canopyMinY: 3.0, canopyMaxY: 6.7, seed: 305, ripple: 0.08,
+        }),
+        buildStylizedCanopyLobe({
+          r: 1.42, octa: true, detail: 1, tx: -0.10, ty: 5.62, tz: 0.14, sx: 1.06, sy: 0.76, sz: 1.02,
+          shadowHex: 0x527d33, midHex: 0x6d9943, sunlitHex: 0x86b252,
+          canopyMinY: 3.0, canopyMaxY: 6.7, seed: 307, ripple: 0.07,
+        }),
       ]);
 
     case "bush_cluster":
       return finalize([
-        ico(0.95, 0, C.oliveCanopy, { tx: -0.45, ty: 0.55, sy: 0.72, jitter: 0.12, seed: 31 }),
-        ico(0.82, 0, C.sagePine, { tx: 0.5, ty: 0.5, sy: 0.75, jitter: 0.1, seed: 32 }),
-        ico(0.68, 0, C.springLawn, { tx: 0.05, ty: 0.75, sy: 0.7, jitter: 0.09, seed: 33 }),
+        // 5-lobe clean flat-shaded low-poly garden shrub cluster (#7CA84A -> #4C752E)
+        buildStylizedCanopyLobe({
+          r: 0.86, detail: 1, tx: 0.0, ty: 0.56, tz: 0.0, sx: 1.08, sy: 0.72, sz: 1.02,
+          shadowHex: 0x4c752e, midHex: 0x66923e, sunlitHex: 0x7ca84a,
+          canopyMinY: 0.0, canopyMaxY: 1.35, seed: 401, ripple: 0.09,
+        }),
+        buildStylizedCanopyLobe({
+          r: 0.70, octa: true, detail: 1, tx: -0.58, ty: 0.44, tz: 0.24, sx: 1.06, sy: 0.70, sz: 0.98,
+          shadowHex: 0x4a722d, midHex: 0x638d3b, sunlitHex: 0x7aa648,
+          canopyMinY: 0.0, canopyMaxY: 1.35, seed: 402, ripple: 0.09,
+        }),
+        buildStylizedCanopyLobe({
+          r: 0.66, octa: true, detail: 1, tx: 0.56, ty: 0.46, tz: -0.18, sx: 1.04, sy: 0.72, sz: 1.02,
+          shadowHex: 0x4c752e, midHex: 0x68943f, sunlitHex: 0x80ac4d,
+          canopyMinY: 0.0, canopyMaxY: 1.35, seed: 403, ripple: 0.09,
+        }),
+        buildStylizedCanopyLobe({
+          r: 0.58, octa: true, detail: 1, tx: 0.18, ty: 0.40, tz: 0.52, sx: 1.05, sy: 0.66, sz: 1.0,
+          shadowHex: 0x4b742e, midHex: 0x64903c, sunlitHex: 0x7ca84a,
+          canopyMinY: 0.0, canopyMaxY: 1.35, seed: 404, ripple: 0.09,
+        }),
+        buildStylizedCanopyLobe({
+          r: 0.56, octa: true, detail: 1, tx: -0.14, ty: 0.78, tz: -0.16, sx: 1.04, sy: 0.68, sz: 1.02,
+          shadowHex: 0x527d33, midHex: 0x6e9a44, sunlitHex: 0x86b252,
+          canopyMinY: 0.0, canopyMaxY: 1.35, seed: 405, ripple: 0.08,
+        }),
       ]);
 
     case "flower_daisy": {
@@ -719,6 +1126,14 @@ export function createDefaultPropProvider(): PropProvider {
     side: THREE.DoubleSide,
   });
 
+  const foliageMaterial = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    flatShading: true,
+    roughness: 0.88,
+    metalness: 0.0,
+    side: THREE.FrontSide,
+  });
+
   const cache = new Map<PropId, PropAsset>();
 
   return {
@@ -727,7 +1142,7 @@ export function createDefaultPropProvider(): PropProvider {
       if (!existing) {
         existing = {
           geometry: buildGeometryFor(propId),
-          material: sharedMaterial,
+          material: FOLIAGE_PROP_IDS.has(propId) ? foliageMaterial : sharedMaterial,
         };
         cache.set(propId, existing);
       }

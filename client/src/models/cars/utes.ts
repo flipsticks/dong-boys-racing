@@ -1,9 +1,63 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { getCarById, getCarColor, type CarColorId, type CarId } from "@dbr/shared";
 import type { CarRig } from "./mx5.js";
 import { createLeMansPetrolCap } from "./petrolCap.js";
 
 type Shape = "hilux" | "falcon";
+
+function bakeGeo(
+  batches: Map<THREE.Material, number[]>,
+  mat: THREE.Material,
+  geo: THREE.BufferGeometry,
+  x: number,
+  y: number,
+  z: number,
+  rot?: THREE.Euler | THREE.Quaternion,
+  sx = 1,
+  sy = 1,
+  sz = 1
+): void {
+  let list = batches.get(mat);
+  if (!list) {
+    list = [];
+    batches.set(mat, list);
+  }
+  const v = geo.attributes.position;
+  const idx = geo.index;
+  const count = idx ? idx.count : v.count;
+  const q =
+    rot instanceof THREE.Quaternion
+      ? rot
+      : rot
+      ? new THREE.Quaternion().setFromEuler(rot)
+      : new THREE.Quaternion();
+  const m = new THREE.Matrix4().compose(
+    new THREE.Vector3(x, y, z),
+    q,
+    new THREE.Vector3(sx, sy, sz)
+  );
+  const pt = new THREE.Vector3();
+  for (let i = 0; i < count; i++) {
+    pt.fromBufferAttribute(v, idx ? idx.getX(i) : i).applyMatrix4(m);
+    list.push(pt.x, pt.y, pt.z);
+  }
+  geo.dispose();
+}
+
+function mergeWheelParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const normalized: THREE.BufferGeometry[] = [];
+  for (const part of parts) {
+    const g = part.index ? part.toNonIndexed() : part.clone();
+    part.dispose();
+    g.deleteAttribute("uv");
+    if (!g.attributes.normal) g.computeVertexNormals();
+    normalized.push(g);
+  }
+  const merged = mergeGeometries(normalized, false)!;
+  for (const g of normalized) g.dispose();
+  return merged;
+}
 
 function createUte(id: CarId, shape: Shape, colorId?: CarColorId): CarRig {
   const definition = getCarById(id);
@@ -49,6 +103,7 @@ function createUte(id: CarId, shape: Shape, colorId?: CarColorId): CarRig {
   const lamp = new THREE.MeshBasicMaterial({color:0xe0edfa});
   type Point = [number,number,number];
   const batches = new Map<THREE.Material, number[]>();
+  const postTaperDetails: Array<() => void> = [];
   function face(material:THREE.Material,...pts:Point[]) {
     if(!batches.has(material)) batches.set(material,[]);
     const data=batches.get(material)!;
@@ -121,29 +176,29 @@ function createUte(id: CarId, shape: Shape, colorId?: CarColorId): CarRig {
     if(truck){
       face(ink,p(.722,1.75,-.019),p(.722,1.75,.096),p(.821,belt,.111),p(.821,belt,-.008));
       for(const axle of [frontAxle,axleZ]){
-        const liner=add(new THREE.CircleGeometry(arch+.014,8,0,Math.PI),ink,"wheel_liner",s*.619,axleY,axle);
-        liner.rotation.y=s*Math.PI/2;
+        postTaperDetails.push(()=>bakeGeo(batches,ink,new THREE.CircleGeometry(arch+.014,8,0,Math.PI),s*.619,axleY,axle,new THREE.Euler(0,s*Math.PI/2,0)));
       }
-      add(box(.173,.074,1.85),ink,'side_step',s*.932,.312,.03);
+      postTaperDetails.push(()=>bakeGeo(batches,ink,box(.173,.074,1.85),s*.932,.312,.03));
     }
     {
       // Polished sports bar with angled braces behind the rear window.
       const tube=(a:Point,b:Point)=>{
         const axis=new THREE.Vector3(...b).sub(new THREE.Vector3(...a));
-        const m=add(new THREE.CylinderGeometry(.036,.036,axis.length(),5,1,true),truck?dark:alloy,'sports_bar',
-          (a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2);
-        m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),axis.normalize());
+        const q=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),axis.clone().normalize());
+        postTaperDetails.push(()=>bakeGeo(batches,truck?dark:alloy,new THREE.CylinderGeometry(.036,.036,axis.length(),5,1,true),
+          (a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2,q));
       };
       const top=truck?p(.693,1.731,1.115):p(.656,1.414,.494);
       tube(p(.77,rail,truck?1.129:.511),top);
       tube(top,p(0,top[1],top[2]));
       tube(top,p(.766,rail,truck?1.733:1.008));
     }
-    const mirror=add(new THREE.IcosahedronGeometry(1,0),truck?alloy:paint,'mirror',s*(w+.085),belt+.106,-.85);
-    mirror.scale.set(.144,truck?.115:.071,.098);
-    add(box(.215,.045,.088),ink,'stem',s*(w-.033),belt+.055,-.84);
-    for(const z of truck?[-.14,.722]:[.032])
-      add(box(.04,.032,.17),alloy,'handle',s*w*.977,belt-.126,z);
+    postTaperDetails.push(()=>{
+      bakeGeo(batches,truck?alloy:paint,new THREE.IcosahedronGeometry(1,0),s*(w+.085),belt+.106,-.85,undefined,.144,truck?.115:.071,.098);
+      bakeGeo(batches,ink,box(.215,.045,.088),s*(w-.033),belt+.055,-.84);
+      for(const z of truck?[-.14,.722]:[.032])
+        bakeGeo(batches,alloy,box(.04,.032,.17),s*w*.977,belt-.126,z);
+    });
     // Tub liner, squared tailgate and narrow caps around the recessed tray.
     const end=half-.135, floor=truck?.829:.723;
     const a=p(.719,rail,bed), b=p(.719,rail,end), c=p(.719,floor,end), d=p(.719,floor,bed);
@@ -196,8 +251,7 @@ function createUte(id: CarId, shape: Shape, colorId?: CarColorId): CarRig {
       wrap(alloy,front(0,.731,-.004),front(.45,.731,-.004),front(.414,.709,-.004),front(0,.709,-.004));
       wrap(dark,front(.411,.751),front(.854,.832),front(.821,.589),front(.507,.578));
       for(const x of [.565,.684]){
-        const disk=add(new THREE.CircleGeometry(.051,8),lamp,'projector',s*x,.685,-nose-.018);
-        disk.rotation.y=Math.PI;
+        postTaperDetails.push(()=>bakeGeo(batches,lamp,new THREE.CircleGeometry(.051,8),s*x,.685,-nose-.018,new THREE.Euler(0,Math.PI,0)));
       }
       wrap(white,front(.749,.75,-.005),front(.827,.782,-.005),front(.79,.665,-.005),front(.751,.663,-.005));
       wrap(ink,front(0,.537),front(.349,.537),front(.505,.257),front(0,.257));
@@ -213,14 +267,11 @@ function createUte(id: CarId, shape: Shape, colorId?: CarColorId): CarRig {
     wrap(ink,rear(0,low-.03,-.007),rear(.226,low-.03,-.007),rear(.225,low-.194,-.007),rear(0,low-.194,-.007));
     wrap(white,rear(0,low-.05,-.012),rear(.181,low-.05,-.012),rear(.181,low-.17,-.012),rear(0,low-.17,-.012));
   }
-  const badge=add(new THREE.CircleGeometry(.063,10),alloy,'grille_emblem',0,truck?.816:.677,-nose-.025);
-  badge.rotation.y=Math.PI;
-  badge.scale.set(1.37,truck?.97:.62,1);
+  postTaperDetails.push(()=>bakeGeo(batches,alloy,new THREE.CircleGeometry(.063,10),0,truck?.816:.677,-nose-.025,new THREE.Euler(0,Math.PI,0),1.37,truck?.97:.62,1));
   face(ink,[-.68,sill,frontAxle],[.68,sill,frontAxle],[.68,sill,axleZ],[-.68,sill,axleZ]);
-  for(const [mat,vertices] of batches){
-    mat.side=THREE.DoubleSide;
-    // Ease the bonnet and its trim into a narrower, lower nose ahead of the axle.
-    if (truck) {
+  // Ease the bonnet and its trim into a narrower, lower nose ahead of the axle (before baking non-tapered details).
+  if (truck) {
+    for (const vertices of batches.values()) {
       for (let i = 0; i < vertices.length; i += 3) {
         const t = THREE.MathUtils.clamp((frontAxle - vertices[i+2]) / (frontAxle + nose), 0, 1);
         const upper = THREE.MathUtils.clamp((vertices[i+1] - .53) / .54, 0, 1);
@@ -228,26 +279,53 @@ function createUte(id: CarId, shape: Shape, colorId?: CarColorId): CarRig {
         vertices[i+1] -= .052 * t * upper;
       }
     }
+  }
+  for (const bake of postTaperDetails) bake();
+  for(const [mat,vertices] of batches){
+    mat.side=THREE.DoubleSide;
     const geo=new THREE.BufferGeometry();
     geo.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
     geo.computeVertexNormals();
     add(geo,mat,'facets',0,0,0);
   }
+  // Shared tire geometry + merged left/right rim+spokes wheel geometries (8 draw calls instead of 28–32!)
+  const tireGeo = new THREE.CylinderGeometry(wheelRadius, wheelRadius, truck ? .285 : .18, 12);
+  tireGeo.rotateZ(Math.PI / 2);
+  const spokes = truck ? 6 : 5;
+  const buildAlloyWheelGeo = (side: -1 | 1): THREE.BufferGeometry => {
+    const parts: THREE.BufferGeometry[] = [];
+    const rimGeo = new THREE.RingGeometry(wheelRadius * .54, wheelRadius * .64, truck ? 10 : 12);
+    rimGeo.rotateY(side * Math.PI / 2);
+    rimGeo.translate(side * (truck ? .145 : .092), 0, 0);
+    parts.push(rimGeo);
+    const mat4 = new THREE.Matrix4();
+    const euler = new THREE.Euler(0, 0, 0, 'XYZ');
+    const quat = new THREE.Quaternion();
+    const pos = new THREE.Vector3();
+    const one = new THREE.Vector3(1, 1, 1);
+    for (let i = 0; i < spokes; i++) {
+      const a = i * Math.PI * 2 / spokes;
+      const bladeGeo = new THREE.PlaneGeometry(truck ? .069 : .046, truck ? .239 : .212);
+      euler.set(a, side * Math.PI / 2, 0);
+      quat.setFromEuler(euler);
+      pos.set(side * (truck ? .147 : .094), .101 * Math.cos(a), .101 * Math.sin(a));
+      mat4.compose(pos, quat, one);
+      bladeGeo.applyMatrix4(mat4);
+      parts.push(bladeGeo);
+    }
+    return mergeWheelParts(parts);
+  };
+  const alloyWheelLeft = buildAlloyWheelGeo(-1);
+  const alloyWheelRight = buildAlloyWheelGeo(1);
+
   const wheels = {} as CarRig["wheels"];
   for (const [key, side, z] of [["fl", -1, frontAxle], ["fr", 1, frontAxle], ["rl", -1, axleZ], ["rr", 1, axleZ]] as const) {
     const pivot = new THREE.Group();
     pivot.name = `wheel_${key}`;
     pivot.position.set(side * width * 0.44, axleY, z);
     root.add(pivot);
-    add(new THREE.CylinderGeometry(wheelRadius, wheelRadius, truck ? .285 : .18, 12), truck ? ink : dark, `tire_${key}`, 0, 0, 0, pivot).rotation.z = Math.PI / 2;
-    const rim=add(new THREE.RingGeometry(wheelRadius*.54,wheelRadius*.64,truck?10:12),alloy,'rim',side*(truck?.145:.092),0,0,pivot);
-    rim.rotation.y=side*Math.PI/2;
-    const spokes=truck?6:5;
-    for(let i=0;i<spokes;i++){
-      const a=i*Math.PI*2/spokes;
-      const blade=add(new THREE.PlaneGeometry(truck?.069:.046,truck?.239:.212),alloy,'spoke',side*(truck?.147:.094),.101*Math.cos(a),.101*Math.sin(a),pivot);
-      blade.rotation.set(a,side*Math.PI/2,0);
-    }
+    add(tireGeo, truck ? ink : dark, `tire_${key}`, 0, 0, 0, pivot);
+    add(side < 0 ? alloyWheelLeft : alloyWheelRight, alloy, `rim_${key}`, 0, 0, 0, pivot);
     wheels[key] = pivot;
   }
   const antennaPivot = new THREE.Group();
@@ -279,7 +357,6 @@ function createUte(id: CarId, shape: Shape, colorId?: CarColorId): CarRig {
   };
   effects.lights(false, false, false, 0);
   return { root, bodyMeshes, wheels, antennaPivot, blobShadow, triangleCount, effects };
-
 }
 
 export const createHilux = (colorId?: CarColorId) => createUte("hilux_2020", "hilux", colorId);

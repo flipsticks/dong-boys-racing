@@ -60,18 +60,21 @@ export function createSunscreen(renderer: THREE.WebGLRenderer) {
     attach(rig:CarRig){
       rig.root.traverse(o=>{if(o instanceof THREE.Mesh && o!==rig.blobShadow)o.layers.enable(layer);});
     },
-    draw(scene:THREE.Scene,camera:THREE.PerspectiveCamera,time:number){
+    draw(scene:THREE.Scene,camera:THREE.PerspectiveCamera,time:number,targetDist?:number){
       renderer.getDrawingBufferSize(size);
       const w=Math.ceil(size.x/2),h=Math.ceil(size.y/2);
       mask.setSize(w,h);horizontal.setSize(w,h);
-      const radius=THREE.MathUtils.clamp(.049/(camera.position.length()*Math.tan(camera.fov*Math.PI/360)),.004,.04);
+      const dist=Math.max(0.5,targetDist??camera.position.length());
+      const radius=THREE.MathUtils.clamp(.049/(dist*Math.tan(camera.fov*Math.PI/360)),.004,.04);
       const step=radius/1.62;
       first.uniforms.stepUV.value.set(step/camera.aspect,0);
       last.uniforms.stepUV.value.set(0,step);
       last.uniforms.time.value=time;
       const bg=scene.background,old=scene.overrideMaterial,bits=camera.layers.mask;
       const clear=renderer.autoClear,target=renderer.getRenderTarget();
+      const oldShadowAuto=renderer.shadowMap.autoUpdate;
       try{
+        renderer.shadowMap.autoUpdate=false;
         scene.background=black;scene.overrideMaterial=solid;camera.layers.set(layer);
         renderer.setRenderTarget(mask);
         renderer.render(scene,camera);
@@ -83,6 +86,7 @@ export function createSunscreen(renderer: THREE.WebGLRenderer) {
         renderer.autoClear=false;
         renderer.render(screen,ortho);
       } finally {
+        renderer.shadowMap.autoUpdate=oldShadowAuto;
         renderer.setRenderTarget(target);renderer.autoClear=clear;
         scene.background=bg;scene.overrideMaterial=old;camera.layers.mask=bits;
       }

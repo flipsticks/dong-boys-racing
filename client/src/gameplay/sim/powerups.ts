@@ -2,6 +2,7 @@ import { getPowerUpById } from "@dbr/shared";
 import {
   DEMO_POWERUP_IDS,
   type DemoPowerUpId,
+  type HazardIdCounter,
   type PhysicsParams,
   type ProvingGroundQuery,
   type SimCarState,
@@ -112,6 +113,7 @@ function applySpinoutOrBlock(
   target: SimCarState,
   source: DemoPowerUpId,
   durationSec: number,
+  params: PhysicsParams,
   events: SimEvent[]
 ): void {
   if (consumeShield(target)) {
@@ -119,7 +121,7 @@ function applySpinoutOrBlock(
     return;
   }
   target.spinoutSec = Math.max(target.spinoutSec, durationSec);
-  target.vy = Math.max(target.vy, 5.2);
+  target.vy = Math.max(target.vy, 5.2 * Math.sqrt(params.entityScale));
   target.vx *= 0.45;
   target.vz *= 0.45;
   events.push({ type: "spinout", carId: target.id, source });
@@ -155,7 +157,7 @@ function findLeaderTarget(shooter: SimCarState, cars: SimCarState[]): SimCarStat
   return others[0];
 }
 
-let nextHazardId = 1;
+const fallbackHazardIdCounter: HazardIdCounter = { next: 1 };
 
 export function activatePowerUp(
   car: SimCarState,
@@ -163,7 +165,8 @@ export function activatePowerUp(
   hazards: SimHazard[],
   params: PhysicsParams,
   world: ProvingGroundQuery,
-  events: SimEvent[]
+  events: SimEvent[],
+  idCounter: HazardIdCounter = fallbackHazardIdCounter
 ): boolean {
   if (!car.heldPowerUp || car.rouletteSec > 0) return false;
   const powerUpId = car.heldPowerUp;
@@ -185,9 +188,9 @@ export function activatePowerUp(
       const sc = params.entityScale;
       const dropX = car.x - fx * 3.1 * sc;
       const dropZ = car.z - fz * 3.1 * sc;
-      const groundY = world.getHeightAt(dropX, dropZ);
+      const groundY = world.getHeightAt(dropX, dropZ, car.y);
       hazards.push({
-        id: `hz_${nextHazardId++}`,
+        id: `hz_${idCounter.next++}`,
         powerUpId: "safety_cone",
         variant: "snag_bread",
         ownerId: car.id,
@@ -220,7 +223,7 @@ export function activatePowerUp(
       const rvz = (dirZ / dirLen) * rollSpeed;
 
       hazards.push({
-        id: `hz_${nextHazardId++}`,
+        id: `hz_${idCounter.next++}`,
         powerUpId: "safety_cone",
         variant: "rolling_sausage",
         ownerId: car.id,
@@ -281,20 +284,22 @@ export function activatePowerUp(
 
     case "homing_duck": {
       // Thrown Gum Stick: shoots straight ahead with light magnetism & disappears 30m out!
+      const sc = params.entityScale;
       const baseSpeed = Math.max(0, car.forwardSpeed);
       const launchSpeed = baseSpeed + GUM_STICK_REL_SPEED;
-      const sx = car.x + fx * 2.4;
-      const sz = car.z + fz * 2.4;
+      const sx = car.x + fx * 2.4 * sc;
+      const sz = car.z + fz * 2.4 * sc;
+      const sy = world.getHeightAt(sx, sz, car.y) + 0.55 * sc;
       hazards.push({
-        id: `hz_${nextHazardId++}`,
+        id: `hz_${idCounter.next++}`,
         powerUpId: "homing_duck",
         ownerId: car.id,
         targetId: null,
         x: sx,
-        y: 0.85,
+        y: sy,
         z: sz,
         prevX: sx,
-        prevY: 0.85,
+        prevY: sy,
         prevZ: sz,
         prevYaw: car.yaw,
         vx: fx * launchSpeed,
@@ -305,7 +310,7 @@ export function activatePowerUp(
         distanceTraveled: 0,
         maxRangeMeters: GUM_STICK_RANGE_M,
         throwBaseSpeed: baseSpeed,
-        radius: 1.25,
+        radius: 1.25 * sc,
         ttlSec: 3.0,
         armDelaySec: 0.05,
         phase: "travel",
@@ -321,18 +326,18 @@ export function activatePowerUp(
       const leader = findLeaderTarget(car, cars);
       const cruiseSpeed = 60;
       hazards.push({
-        id: `hz_${nextHazardId++}`,
+        id: `hz_${idCounter.next++}`,
         powerUpId: "swooping_magpie",
         ownerId: car.id,
         targetId: leader ? leader.id : null,
-        x: car.x + fx * 3.0,
-        y: 5.6,
-        z: car.z + fz * 3.0,
+        x: car.x + fx * 3.0 * params.entityScale,
+        y: car.y + 5.6,
+        z: car.z + fz * 3.0 * params.entityScale,
         vx: fx * cruiseSpeed,
         vy: 0,
         vz: fz * cruiseSpeed,
         yaw: car.yaw,
-        radius: 2.0,
+        radius: 2.0 * params.entityScale,
         ttlSec: 17.0,
         armDelaySec: 0.25,
         phase: "travel",
@@ -519,18 +524,19 @@ export function stepDelayedActivationsAndMelee(
         }
       }
 
-      // Clean up at end of 4.5s window (also fling any still-pinned victim cleanly!)
+      // Clean up at end of 4.5s window (also fling any still-pinned victim cleanly with RC scaling!)
       if (car.thongActiveSec === 0) {
         if (car.thongScoopedVictimId) {
           const victim = cars.find((c) => c.id === car.thongScoopedVictimId);
           car.thongScoopedVictimId = null;
           if (victim) {
+            const speedScale = params.baseTopSpeed / 31;
             const lateralSign = Math.random() < 0.5 ? -1 : 1;
-            const lateralKick = lateralSign * (2.6 + Math.random() * 1.4);
-            victim.vy = 11.8;
-            victim.y = Math.max(victim.y, car.y + 1.45);
-            victim.vx = car.vx - fx * 22.0 + rx * lateralKick;
-            victim.vz = car.vz - fz * 22.0 + rz * lateralKick;
+            const lateralKick = lateralSign * (2.6 + Math.random() * 1.4) * speedScale;
+            victim.vy = 11.8 * Math.sqrt(params.entityScale);
+            victim.y = Math.max(victim.y, car.y + 1.45 * params.entityScale);
+            victim.vx = car.vx - fx * 22.0 * speedScale + rx * lateralKick;
+            victim.vz = car.vz - fz * 22.0 * speedScale + rz * lateralKick;
             victim.spinoutSec = Math.max(victim.spinoutSec, 1.65);
             events.push({ type: "thong_hit", attackerId: car.id, targetId: victim.id });
           }
@@ -585,13 +591,13 @@ export function stepHazards(
         // Little bounce as it tumbles out of the bread onto the asphalt
         h.vy -= 22 * dt;
         h.y += h.vy * dt;
-        const floorY = world.getHeightAt(h.x, h.z) + 0.24;
+        const floorY = world.getHeightAt(h.x, h.z, h.y) + 0.24 * params.entityScale;
         if (h.y <= floorY) {
           h.y = floorY;
           h.vy = Math.abs(h.vy) > 1.2 ? -h.vy * 0.32 : 0;
         }
         const rollSpd = Math.hypot(h.vx, h.vz);
-        h.rollAngle = (h.rollAngle ?? 0) + (rollSpd / 0.24) * dt;
+        h.rollAngle = (h.rollAngle ?? 0) + (rollSpd / Math.max(0.05, 0.24 * params.entityScale)) * dt;
 
         let hit = false;
         for (const car of cars) {
@@ -599,8 +605,8 @@ export function stepHazards(
           const dx = car.x - h.x;
           const dz = car.z - h.z;
           const r = params.carRadius + h.radius;
-          if (dx * dx + dz * dz <= r * r && car.y < 1.3) {
-            applySpinoutOrBlock(car, "safety_cone", 1.25, events);
+          if (dx * dx + dz * dz <= r * r && Math.abs(car.y - h.y) < 1.2 * params.entityScale) {
+            applySpinoutOrBlock(car, "safety_cone", 1.25, params, events);
             hit = true;
             break;
           }
@@ -618,8 +624,8 @@ export function stepHazards(
         const dx = car.x - h.x;
         const dz = car.z - h.z;
         const r = params.carRadius + h.radius;
-        if (dx * dx + dz * dz <= r * r && car.y < 1.3) {
-          applySpinoutOrBlock(car, "safety_cone", 1.15, events);
+        if (dx * dx + dz * dz <= r * r && Math.abs(car.y - h.y) < 1.2 * params.entityScale) {
+          applySpinoutOrBlock(car, "safety_cone", 1.15, params, events);
           hit = true;
           break;
         }
@@ -631,8 +637,8 @@ export function stepHazards(
     }
 
     if (h.powerUpId === "homing_duck") {
-      // Thrown Gum Stick: flies straight ahead with light magnetism toward rivals within 10m,
-      // then disappears once it has traveled 10m ahead relative to the car's throw speed!
+      // Thrown Gum Stick: flies straight ahead with light magnetism toward rivals within 18m,
+      // then disappears once it has traveled maxRange ahead relative to the car's throw speed!
       const speed = (h.throwBaseSpeed ?? 0) + GUM_STICK_REL_SPEED;
       const curLen = Math.hypot(h.vx, h.vz) || 1;
       const fwdX = h.vx / curLen;
@@ -677,18 +683,19 @@ export function stepHazards(
       const maxRange = h.maxRangeMeters ?? GUM_STICK_RANGE_M;
       h.distanceTraveled = (h.distanceTraveled ?? 0) + GUM_STICK_REL_SPEED * dt;
       const progress = Math.min(1, h.distanceTraveled / maxRange);
-      // Slight natural arc across the 10m throw
-      h.y = 0.85 + Math.sin(progress * Math.PI) * 0.45;
+      // Ground-relative natural arc across the throw scaled to RC entityScale
+      const sc = params.entityScale;
+      h.y = world.getHeightAt(h.x, h.z, h.y) + (0.55 + Math.sin(progress * Math.PI) * 0.45) * sc;
 
-      // Hit check against rivals
+      // Hit check against rivals (elevation-aware)
       let hit = false;
       for (const car of cars) {
         if (car.id === h.ownerId && h.armDelaySec > 0) continue;
         const dx = car.x - h.x;
         const dz = car.z - h.z;
         const r = params.carRadius + h.radius;
-        if (dx * dx + dz * dz <= r * r) {
-          applySpinoutOrBlock(car, "homing_duck", 1.25, events);
+        if (dx * dx + dz * dz <= r * r && Math.abs(car.y - h.y) < 1.6 * sc) {
+          applySpinoutOrBlock(car, "homing_duck", 1.25, params, events);
           hit = true;
           break;
         }
@@ -745,7 +752,8 @@ export function stepHazards(
           h.vz = dirZ * cruiseSpeed;
           h.x += h.vx * dt;
           h.z += h.vz * dt;
-          h.y = 5.6 + Math.sin(h.ttlSec * 8) * 0.4;
+          const baseY = Math.max(target.y, world.getHeightAt(h.x, h.z, h.y));
+          h.y = baseY + 5.6 + Math.sin(h.ttlSec * 8) * 0.4;
           h.yaw = Math.atan2(-h.vx, -h.vz);
         }
       } else if (h.phase === "lock") {
@@ -759,26 +767,26 @@ export function stepHazards(
           h.x += h.vx * dt;
           h.z += h.vz * dt;
           h.yaw = Math.atan2(-h.vx, -h.vz);
-          h.y = 5.2 + Math.sin(h.ttlSec * 11) * 0.3;
+          h.y = target.y + 5.2 + Math.sin(h.ttlSec * 11) * 0.3;
         } else {
           // Hover directly over 1st place while the 6 magpies swirl in a tight ring
           h.x += (target.x - h.x) * Math.min(1, dt * 12);
           h.z += (target.z - h.z) * Math.min(1, dt * 12);
-          h.y = 4.9 + Math.sin(h.ttlSec * 14) * 0.25;
+          h.y = target.y + 4.9 + Math.sin(h.ttlSec * 14) * 0.25;
           h.lockTimerSec += dt;
           if (h.lockTimerSec >= 1.05) {
             h.phase = "swoop";
           }
         }
       } else if (h.phase === "swoop") {
-        // Dramatic combined dive-bomb straight down onto the leader!
+        // Dramatic combined dive-bomb straight down onto the leader (elevation-aware strike threshold!)
         h.x += (target.x - h.x) * Math.min(1, dt * 13);
         h.z += (target.z - h.z) * Math.min(1, dt * 13);
         h.y -= 15.0 * dt;
         h.yaw += dt * 11;
-        if (h.y <= 0.95) {
+        if (h.y <= target.y + 0.65 * params.entityScale) {
           events.push({ type: "magpie_strike", targetId: target.id });
-          applySpinoutOrBlock(target, "swooping_magpie", 1.65, events);
+          applySpinoutOrBlock(target, "swooping_magpie", 1.65, params, events);
           hazards.splice(i, 1);
         }
       }

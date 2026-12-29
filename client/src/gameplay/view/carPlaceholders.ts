@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { CarRig } from "../../models/cars/mx5";
 import {
   fizzCan as createDetailedFizzCan,
@@ -43,7 +44,15 @@ export interface GameplayCarRig {
   starTrekShieldMat?: THREE.ShaderMaterial;
   /** Toggle between "startrek" (Option 1 body-hugging Fresnel skin) and "silhouette" (Option 2 outline glow only). */
   shieldStyle?: "startrek" | "silhouette" | "sphere";
+  /** Pre-collected body/wheel meshes for sunscreen silhouette layer 29 (eliminates per-frame traverse). */
+  shieldLayerMeshes: THREE.Object3D[];
+  lastShieldLayerOn: boolean;
   carEffects?: CarRig["effects"];
+  // Smoothed base body attitude & air-trick animation state
+  bodyPitch?: number;
+  bodyRoll?: number;
+  bodyYaw?: number;
+  airTrickMaxSec?: number;
   // Antenna damped spring state
   antennaVelX: number;
   antennaVelZ: number;
@@ -188,6 +197,32 @@ const sharedThongStrapMat = new THREE.MeshStandardMaterial({
   roughness: 0.42,
   flatShading: true,
 });
+
+for (const sharedMat of [
+  sharedTrimMat,
+  sharedGlassMat,
+  sharedRimMat,
+  sharedAntennaRodMat,
+  sharedShadowMat,
+  sharedShieldMat,
+  sharedFlameOuterMat,
+  sharedFlameInnerMat,
+  sharedFizzOuterMat,
+  sharedFizzCoreMat,
+  sharedSprayMistMat,
+  sharedSodaYellowMat,
+  sharedSodaStripeMat,
+  sharedCanSilverMat,
+  sharedSunscreenBodyMat,
+  sharedSunscreenBandMat,
+  sharedSunscreenCapMat,
+  sharedThongBlueMat,
+  sharedThongDarkBlueMat,
+  sharedThongWhiteMat,
+  sharedThongStrapMat,
+]) {
+  sharedMat.userData.shared = true;
+}
 
 /** Builds an oversized low-poly Classic Aussie Double-Plugger Thong extending toward -Z from its heel pivot. */
 function createAussieThongMesh(): THREE.Group {
@@ -456,6 +491,14 @@ export function createPlaceholderCarRig(
   blobShadow.position.y = 0.04;
   root.add(blobShadow);
 
+  // Pre-collect car meshes eligible for sunscreen silhouette layer 29 before attaching transient power-ups
+  const shieldLayerMeshes: THREE.Object3D[] = [];
+  root.traverse((obj) => {
+    if (obj instanceof THREE.Mesh && obj !== blobShadow) {
+      shieldLayerMeshes.push(obj);
+    }
+  });
+
   const attachments = createPowerUpAttachments(root, bodyGroup, frontZ, exhaustZ);
 
   return {
@@ -467,6 +510,12 @@ export function createPlaceholderCarRig(
     antennaPivot,
     blobShadow,
     ...attachments,
+    shieldLayerMeshes,
+    lastShieldLayerOn: false,
+    bodyPitch: 0,
+    bodyRoll: 0,
+    bodyYaw: 0,
+    airTrickMaxSec: 0,
     antennaVelX: 0,
     antennaVelZ: 0,
     antennaRotX: 0,
@@ -754,11 +803,13 @@ export function wrapModelAsGameplayCarRig(
   }
   root.add(bodyGroup);
 
-  // Ensure meshes cast/receive soft daylight shadows
+  // Ensure meshes cast/receive soft daylight shadows & pre-collect layer-29 silhouette meshes
+  const shieldLayerMeshes: THREE.Object3D[] = [];
   root.traverse((obj) => {
     if ((obj as THREE.Mesh).isMesh && obj !== model.blobShadow) {
       obj.castShadow = true;
       obj.receiveShadow = true;
+      shieldLayerMeshes.push(obj);
     }
   });
 
@@ -808,17 +859,54 @@ export function wrapModelAsGameplayCarRig(
   const starTrekShieldGroup = new THREE.Group();
   starTrekShieldGroup.name = "startrek_body_shield";
   const carMeshesToWrap: THREE.Mesh[] = [];
+  const isExcludedFromShield = (obj: THREE.Object3D): boolean => {
+    let cur: THREE.Object3D | null = obj;
+    while (cur && cur !== bodyGroup) {
+      if (
+        cur.name.startsWith("fizz_") ||
+        cur.name === "intake" ||
+        cur.name.includes("antenna")
+      ) {
+        return true;
+      }
+      cur = cur.parent;
+    }
+    return false;
+  };
   bodyGroup.traverse((obj) => {
-    if (obj instanceof THREE.Mesh && obj !== model.blobShadow && !obj.name.includes("antenna")) {
+    if (obj instanceof THREE.Mesh && obj !== model.blobShadow && !isExcludedFromShield(obj)) {
       carMeshesToWrap.push(obj);
     }
   });
+
+  // Bake all static body meshes into 1 single BufferGeometry in bodyGroup local space (1 draw call!)
+  bodyGroup.updateMatrixWorld(true);
+  const bodyInvMatrix = new THREE.Matrix4().copy(bodyGroup.matrixWorld).invert();
+  const relMatrix = new THREE.Matrix4();
+  const shieldParts: THREE.BufferGeometry[] = [];
   for (const src of carMeshesToWrap) {
-    const clone = new THREE.Mesh(src.geometry, starTrekShieldMat);
-    clone.position.copy(src.position);
-    clone.rotation.copy(src.rotation);
-    clone.scale.copy(src.scale);
-    starTrekShieldGroup.add(clone);
+    const raw = src.geometry.index ? src.geometry.toNonIndexed() : src.geometry.clone();
+    // Normalize attributes to strictly position + normal so mergeGeometries always succeeds
+    for (const key of Object.keys(raw.attributes)) {
+      if (key !== "position" && key !== "normal") {
+        raw.deleteAttribute(key);
+      }
+    }
+    if (!raw.attributes.normal) {
+      raw.computeVertexNormals();
+    }
+    relMatrix.multiplyMatrices(bodyInvMatrix, src.matrixWorld);
+    raw.applyMatrix4(relMatrix);
+    shieldParts.push(raw);
+  }
+  if (shieldParts.length > 0) {
+    const mergedShieldGeo = mergeGeometries(shieldParts, false);
+    for (const p of shieldParts) p.dispose();
+    if (mergedShieldGeo) {
+      const shieldHull = new THREE.Mesh(mergedShieldGeo, starTrekShieldMat);
+      shieldHull.name = "startrek_shield_hull";
+      starTrekShieldGroup.add(shieldHull);
+    }
   }
   starTrekShieldGroup.visible = false;
   bodyGroup.add(starTrekShieldGroup);
@@ -842,7 +930,13 @@ export function wrapModelAsGameplayCarRig(
     starTrekShieldGroup,
     starTrekShieldMat,
     shieldStyle: "startrek",
+    shieldLayerMeshes,
+    lastShieldLayerOn: false,
     carEffects: model.effects,
+    bodyPitch: 0,
+    bodyRoll: 0,
+    bodyYaw: 0,
+    airTrickMaxSec: 0,
     antennaVelX: 0,
     antennaVelZ: 0,
     antennaRotX: 0,
@@ -850,6 +944,54 @@ export function wrapModelAsGameplayCarRig(
     prevVx: 0,
     prevVz: 0,
   };
+}
+
+/**
+ * Safely dispose all per-instance GPU geometries & materials on a GameplayCarRig
+ * while preserving shared module-level geometries and materials.
+ */
+export function disposeCarRig(rig: GameplayCarRig): void {
+  const powerUpRoots = new Set<THREE.Object3D>([
+    rig.sunscreenCanGroup,
+    rig.sodaCanGroup,
+    rig.thongPivot,
+  ]);
+  const isInsidePowerUpModel = (obj: THREE.Object3D): boolean => {
+    let cur: THREE.Object3D | null = obj;
+    while (cur) {
+      if (powerUpRoots.has(cur)) return true;
+      cur = cur.parent;
+    }
+    return false;
+  };
+
+  const disposedGeos = new Set<THREE.BufferGeometry>();
+  const disposedMats = new Set<THREE.Material>();
+
+  rig.root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    const geo = obj.geometry;
+    if (geo && !geo.userData?.shared && !disposedGeos.has(geo)) {
+      geo.dispose();
+      disposedGeos.add(geo);
+    }
+    const inPowerUp = isInsidePowerUpModel(obj);
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const mat of mats) {
+      if (!mat || mat.userData?.shared || disposedMats.has(mat)) continue;
+      // Preserve powerups.ts's module-shared vertex-colored paintMat
+      if (inPowerUp && mat instanceof THREE.MeshStandardMaterial && mat.vertexColors) continue;
+      mat.dispose();
+      disposedMats.add(mat);
+    }
+  });
+
+  if (rig.starTrekShieldMat && !disposedMats.has(rig.starTrekShieldMat)) {
+    rig.starTrekShieldMat.dispose();
+    disposedMats.add(rig.starTrekShieldMat);
+  }
+
+  rig.root.removeFromParent();
 }
 
 function lerpAngle(a: number, b: number, t: number): number {
@@ -913,9 +1055,39 @@ export function updateCarRigVisuals(
   const targetDriftYaw = car.drifting ? -car.driftDir * 0.16 : 0;
 
   const bodySmooth = 1 - Math.exp(-12.0 * dt);
-  rig.bodyGroup.rotation.x += (targetPitch - rig.bodyGroup.rotation.x) * bodySmooth;
-  rig.bodyGroup.rotation.z += (targetRoll - rig.bodyGroup.rotation.z) * bodySmooth;
-  rig.bodyGroup.rotation.y += (targetDriftYaw - rig.bodyGroup.rotation.y) * bodySmooth;
+  rig.bodyPitch = (rig.bodyPitch ?? rig.bodyGroup.rotation.x) + (targetPitch - (rig.bodyPitch ?? rig.bodyGroup.rotation.x)) * bodySmooth;
+  rig.bodyRoll = (rig.bodyRoll ?? rig.bodyGroup.rotation.z) + (targetRoll - (rig.bodyRoll ?? rig.bodyGroup.rotation.z)) * bodySmooth;
+  rig.bodyYaw = (rig.bodyYaw ?? rig.bodyGroup.rotation.y) + (targetDriftYaw - (rig.bodyYaw ?? rig.bodyGroup.rotation.y)) * bodySmooth;
+
+  // Smooth Air-Trick 360° barrel-roll + whip visual when airborne ramp trick triggers!
+  const carTrick = car as SimCarState & { airTrickAnimSec?: number; airTrickDir?: number };
+  const trickSec = carTrick.airTrickAnimSec ?? 0;
+  let trickPitch = 0;
+  let trickRoll = 0;
+  let trickYaw = 0;
+  let trickLift = 0;
+  if (trickSec > 0) {
+    if (!rig.airTrickMaxSec || trickSec > rig.airTrickMaxSec) {
+      rig.airTrickMaxSec = trickSec;
+    }
+    const progress = THREE.MathUtils.clamp(1 - trickSec / Math.max(0.05, rig.airTrickMaxSec), 0, 1);
+    const ease =
+      progress < 0.5
+        ? 4 * progress * progress * progress
+        : 1 - Math.pow(-2 * progress + 2, 3) / 2;
+    const dir = carTrick.airTrickDir || 1;
+    trickRoll = ease * Math.PI * 2 * dir;
+    trickPitch = Math.sin(progress * Math.PI) * 0.28;
+    trickYaw = Math.sin(progress * Math.PI * 2) * 0.22 * dir;
+    trickLift = Math.sin(progress * Math.PI) * 0.34;
+  } else {
+    rig.airTrickMaxSec = 0;
+  }
+
+  rig.bodyGroup.rotation.x = rig.bodyPitch + trickPitch;
+  rig.bodyGroup.rotation.z = rig.bodyRoll + trickRoll;
+  rig.bodyGroup.rotation.y = rig.bodyYaw + trickYaw;
+  rig.bodyGroup.position.y = trickLift;
 
   // Damped harmonic oscillator for the flexible RC whip antenna!
   const stiffness = 135;

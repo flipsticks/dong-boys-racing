@@ -1,0 +1,29 @@
+{
+  "name": "@dbr/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/server.mjs",
+  "exports": {
+    ".": "./dist/server.mjs"
+  },
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "esbuild src/createServer.ts --bundle --platform=node --target=node20 --format=esm --outfile=dist/server.mjs --external:bufferutil --external:utf-8-validate --banner:js=\"import { createRequire as __dbrCreateRequire } from 'node:module'; const require = __dbrCreateRequire(import.meta.url);\" && esbuild src/index.ts --bundle --platform=node --target=node20 --format=esm --outfile=dist/cli.mjs --external:bufferutil --external:utf-8-validate --banner:js=\"import { createRequire as __dbrCreateRequire } from 'node:module'; const require = __dbrCreateRequire(import.meta.url);\"",
+    "start": "node dist/cli.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@dbr/shared": "*",
+    "qrcode": "^1.5.4",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "@types/qrcode": "^1.5.5",
+    "@types/ws": "^8.18.0",
+    "esbuild": "^0.24.2",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.3"
+  }
+}

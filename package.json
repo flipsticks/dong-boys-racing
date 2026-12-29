@@ -5,7 +5,8 @@
   "type": "module",
   "workspaces": [
     "packages/*",
-    "client"
+    "client",
+    "server"
   ],
   "scripts": {
     "dev:game": "npm --workspace @dbr/client run dev -- --open /index.html",
@@ -14,7 +15,15 @@
     "dev:sandbox": "npm --workspace @dbr/client run dev:open",
     "dev:sandbox:headless": "npm --workspace @dbr/client run dev",
     "dev:client": "npm --workspace @dbr/client run dev",
+    "dev:server": "npm --workspace @dbr/server run dev",
     "build:client": "npm --workspace @dbr/client run build",
-    "typecheck": "npm --workspace @dbr/shared run typecheck && npm --workspace @dbr/client run typecheck"
+    "build:server": "npm --workspace @dbr/server run build",
+    "build": "npm run build:client && npm run build:server",
+    "host": "npm run build && node server/dist/cli.mjs",
+    "desktop:install": "npm --prefix desktop install",
+    "desktop:start": "npm run build && npm --prefix desktop start",
+    "dist:mac": "npm run build && npm --prefix desktop run dist:mac",
+    "dist:win": "npm run build && npm --prefix desktop run dist:win",
+    "typecheck": "npm --workspace @dbr/shared run typecheck && npm --workspace @dbr/client run typecheck && npm --workspace @dbr/server run typecheck"
   }
 }

@@ -1,5 +1,26 @@
+import "../ui/menu.css";
 import * as THREE from "three";
-import { CAR_CATALOG, GAME_CONFIG, getCarById, type BuiltInCarId, type CarColorId } from "@dbr/shared";
+import {
+  CAR_CATALOG,
+  GAME_CONFIG,
+  RC_CAR_SCALE,
+  RC_PHYSICS_PARAMS,
+  getCarById,
+  getCarColor,
+  type CarColorId,
+  type CarId,
+  type PlayableTrackId,
+  type RacePhase,
+} from "@dbr/shared";
+import { MenuController } from "../ui";
+import {
+  NetworkSession,
+  SoloSession,
+  getDesktopBridge,
+  normalizeLanWsUrl,
+  type GameSession,
+  type SessionMode,
+} from "../net";
 import {
   createCommodore2006,
   createFalconUte,
@@ -10,44 +31,30 @@ import {
   createSubaruXv,
   type CarRig,
 } from "../models";
-import { EskyPickup, resetEsky } from "../models/esky";
+import { EskyPickup, createEskyCoolerMesh } from "../models/esky";
 import { createSunscreen } from "../models/sunscreen";
 import { RetroAudioManager } from "../gameplay/audio";
 import { HudController, type PressedKeysState } from "../gameplay/hud";
-import { RaceSimulation, type DemoTuningId, type DriverInput, type PhysicsParams } from "../gameplay/sim";
+import {
+  RaceSimulation,
+  type DemoTuningId,
+  type DriverInput,
+  type SimCarState,
+} from "../gameplay/sim";
 import {
   ChaseCameraController,
   HazardVisualManager,
   ParticlePool,
   SkidmarkPool,
+  disposeCarRig,
   updateCarRigVisuals,
   wrapModelAsGameplayCarRig,
   type GameplayCarRig,
 } from "../gameplay/view";
-import { createBelvoirPlayableWorld } from "./belvoirWorld";
+import { createBelvoirPlayableWorld, type BelvoirPlayableWorld } from "./belvoirWorld";
 import { createWodongaCbdPlayableWorld } from "./wodongaCbdWorld";
 
-type PlayableMapId = "belvoir" | "wodonga-cbd";
-
-const RC_CAR_SCALE = 0.25;
-
-/** High-energy brushless RC physics (+25% speed: 17.5 m/s ≈ 63 km/h real RC, ~24-28s laps). */
-const RC_PHYSICS_PARAMS: Partial<PhysicsParams> = {
-  entityScale: RC_CAR_SCALE,
-  carRadius: 0.38,
-  baseTopSpeed: 17.5,
-  baseAcceleration: 14.8,
-  brakeDeceleration: 26.0,
-  maxReverseSpeed: 7.2,
-  coastDeceleration: 6.0,
-  baseSteerRate: 2.65,
-  lateralGrip: 10.8,
-  hopImpulse: 1.9,
-  gravity: 16.5,
-  hudKmhScale: 3.6,
-};
-
-function buildModelById(carId: BuiltInCarId, colorId?: CarColorId): CarRig {
+function buildModelById(carId: CarId, colorId?: CarColorId): CarRig {
   switch (carId) {
     case "mx5_nd":
       return createMx5(colorId);
@@ -63,20 +70,60 @@ function buildModelById(carId: BuiltInCarId, colorId?: CarColorId): CarRig {
       return createFestiva(colorId);
     case "i30_2015":
       return createI30(colorId);
+    default:
+      return createMx5(colorId);
   }
 }
 
-const AI_CAR_MODELS: readonly BuiltInCarId[] = ["subaru_xv", "commodore_2006", "hilux_2020"];
+interface ExplorerSpot {
+  label: string;
+  x: number;
+  z: number;
+  aimX: number;
+  aimZ: number;
+}
+
+const BELVOIR_SPOTS: readonly ExplorerSpot[] = [
+  { label: "STAGE 1 MAIN BOARDWALK & SLIDES", x: -11.9, z: -15.7, aimX: -19.74, aimZ: -12.21 },
+  { label: "STAGE 1 LOG TOWER STAIRS & SLIDE", x: -10.5, z: -3.7, aimX: -15.2, aimZ: -5.6 },
+  { label: "STAGE 1 TODDLER RAMP & YELLOW SLIDE", x: -6.1, z: 6.2, aimX: -6.1, aimZ: 10.0 },
+  { label: "WOODEN CREEK BRIDGE → STAGE 2", x: -33.2, z: 14.2, aimX: -43.0, aimZ: 11.8 },
+  { label: "SOUTH CLIMBER RAMP & LIBERTY SWING", x: -29.0, z: 39.2, aimX: -29.0, aimZ: 35.3 },
+];
+
+const WODONGA_CBD_SPOTS: readonly ExplorerSpot[] = [
+  { label: "HIGH ST START & WATER TOWER", x: -83.2, z: 162.0, aimX: -83.8, aimZ: 70.0 },
+  { label: "ELGIN BLVD & MANN CENTRAL", x: -58.0, z: -206.0, aimX: 42.0, aimZ: -151.0 },
+  { label: "ELGIN / HOVELL PALM ROUNDABOUT", x: 97.0, z: -121.0, aimX: 127.0, aimZ: -109.0 },
+  { label: "HOVELL ST • THE CUBE & HYPHEN", x: 31.8, z: 43.2, aimX: 8.5, aimZ: 84.0 },
+  { label: "LAWRENCE STREET ROUNDABOUT", x: -42.0, z: 214.0, aimX: -42.0, aimZ: 260.0 },
+];
+
+function parseTrackParam(raw: string | null): PlayableTrackId {
+  const lowered = (raw ?? "belvoir").toLowerCase();
+  return lowered === "wodonga-cbd" || lowered === "cbd" ? "wodonga-cbd" : "belvoir";
+}
 
 /**
- * Integrated Playable Example Run (`client/index.html`):
- * 0.25x RC-scaled real low-poly cars racing on 1:1 Belvoir Park Playground
- * with packed paved track strip, red-and-white kerbs, witch's hats, mild
- * delayed thick-grass slowdown, Aussie power-ups, HUD & retro audio!
+ * Full Game Entry Point (`client/index.html`):
+ *  - Sunlit VicRoads Toy-Box Main Menu / Map Picker / Pre-Race Paddock / Podium UI
+ *  - Unified Solo Grand Prix, Park Explorer, Host LAN, and Join LAN Multiplayer Sessions
+ *  - Dynamic hot-swappable Belvoir Park Playground & Wodonga CBD Street Circuit worlds
+ *  - Up-to-8-car dynamic low-poly RC rigs, instanced Eskies, cached sunscreen glow & retro audio
  */
 function bootBelvoirGame(): void {
   const mountEl = document.getElementById("viewport")!;
+  const menuRoot = document.getElementById("menu-root")!;
+  const hudRoot = document.getElementById("hud-root")!;
+  const carSwitcherPanel = document.getElementById("car-switcher-panel");
+  const tunerDrawer = document.getElementById("tuner-drawer");
+  const tunerToggleBtn = document.getElementById("btn-toggle-tuner") as HTMLButtonElement | null;
+  const pgBtn = document.getElementById("btn-playground-mode") as HTMLButtonElement | null;
+  const backMenuBtn = document.getElementById("btn-back-menu") as HTMLButtonElement | null;
+  const trackSelect = document.getElementById("belvoir-track-select") as HTMLSelectElement | null;
+  const modelSelect = document.getElementById("belvoir-car-model") as HTMLSelectElement | null;
 
+  // 1. WebGL Renderer & Sunlit Australian Midday Lighting
   const renderer = new THREE.WebGLRenderer({
     antialias: true,
     alpha: false,
@@ -89,33 +136,25 @@ function bootBelvoirGame(): void {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 1.1;
   mountEl.appendChild(renderer.domElement);
 
-  const searchParams = new URLSearchParams(window.location.search);
-  const rawMapParam = (searchParams.get("map") ?? "belvoir").toLowerCase();
-  const activeMapId: PlayableMapId =
-    rawMapParam === "wodonga-cbd" || rawMapParam === "cbd" ? "wodonga-cbd" : "belvoir";
-  const isWodongaCbd = activeMapId === "wodonga-cbd";
-
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color("#CBE4F6");
-  scene.fog = isWodongaCbd
-    ? new THREE.Fog("#D8E7F2", 180, 520)
-    : new THREE.Fog("#D8E7C8", 120, 320);
+  scene.background = new THREE.Color("#87C7F4");
+  scene.fog = new THREE.Fog("#B8DDF6", 120, 340);
 
   // Tight near plane (0.05m) so low RC chase camera never clips kerbs or road surface
   const camera = new THREE.PerspectiveCamera(
     62,
     window.innerWidth / window.innerHeight,
     0.05,
-    isWodongaCbd ? 650 : 450
+    450
   );
 
-  const hemiLight = new THREE.HemisphereLight("#EBF5FF", isWodongaCbd ? "#8895A3" : "#8FA85A", 0.95);
+  const hemiLight = new THREE.HemisphereLight("#F4F9FF", "#D2C39A", 1.22);
   scene.add(hemiLight);
 
-  const keyLight = new THREE.DirectionalLight("#FFF7E0", 1.35);
+  const keyLight = new THREE.DirectionalLight("#FFF8E6", 1.42);
   keyLight.position.set(22, 36, 18);
   keyLight.castShadow = true;
   keyLight.shadow.mapSize.width = GAME_CONFIG.PERF_BUDGET.SHADOW_MAP_SIZE;
@@ -131,15 +170,9 @@ function bootBelvoirGame(): void {
   scene.add(keyLight);
   scene.add(keyLight.target);
 
-  // 1. Active Playable Circuit World (Belvoir Park Playground or Wodonga CBD Street Circuit)
-  const belvoir = isWodongaCbd ? createWodongaCbdPlayableWorld() : createBelvoirPlayableWorld();
-  scene.add(belvoir.builtMap.root);
-  scene.add(belvoir.overlayGroup);
-
-  // 2. Gameplay Simulation wired directly to Belvoir Park at 0.25x RC scale
-  const sim = new RaceSimulation("speed", belvoir.worldData, RC_PHYSICS_PARAMS);
+  // 2. Shared Visual Subsystems & Audio
   const audio = new RetroAudioManager();
-  const chaseCam = new ChaseCameraController(0.30);
+  const chaseCam = new ChaseCameraController(0.3);
 
   const hazardVisuals = new HazardVisualManager(0.34);
   scene.add(hazardVisuals.group);
@@ -155,6 +188,7 @@ function bootBelvoirGame(): void {
 
   interface ActiveEskyAnim {
     pickup: EskyPickup;
+    box: THREE.Group;
     carId: string;
     padId: string;
     ageSec: number;
@@ -164,92 +198,527 @@ function bootBelvoirGame(): void {
   const eskyAnimPadIds = new Set<string>();
   const targetVec = new THREE.Vector3();
 
-  // 3. Real Low-Poly Car Models scaled to 0.25x RC size
-  let playerCarId: BuiltInCarId = "mx5_nd";
-  const carRigs = new Map<string, { rig: GameplayCarRig; modelId: BuiltInCarId }>();
+  interface CarRigEntry {
+    rig: GameplayCarRig;
+    carId: CarId;
+    colorId: CarColorId;
+  }
+  const carRigs = new Map<string, CarRigEntry>();
+  const seenCarIds = new Set<string>();
 
-  function syncCarRigs(): void {
-    sim.cars.forEach((car, idx) => {
-      const targetModelId: BuiltInCarId = car.isPlayer
-        ? playerCarId
-        : AI_CAR_MODELS[(idx - 1) % AI_CAR_MODELS.length];
+  function clearEskyAnims(): void {
+    for (let i = 0; i < activeEskyAnims.length; i++) {
+      const anim = activeEskyAnims[i];
+      anim.pickup.dispose();
+      anim.box.removeFromParent();
+    }
+    activeEskyAnims.length = 0;
+    eskyAnimPadIds.clear();
+  }
+
+  function clearCarRigs(): void {
+    for (const entry of carRigs.values()) {
+      scene.remove(entry.rig.root);
+      disposeCarRig(entry.rig);
+    }
+    carRigs.clear();
+  }
+
+  function resetRaceVisuals(): void {
+    clearEskyAnims();
+    skidmarks.clear();
+    hazardVisuals.sync([], totalTimeSec, 1);
+    if (activeWorld) {
+      const pads = activeWorld.worldData.track.itemPads;
+      for (let i = 0; i < pads.length; i++) {
+        activeWorld.setPadAvailable(pads[i].id, true);
+      }
+    }
+  }
+
+  function syncCarRigs(cars: readonly SimCarState[]): void {
+    seenCarIds.clear();
+    for (let i = 0; i < cars.length; i++) {
+      const car = cars[i];
+      seenCarIds.add(car.id);
       const existing = carRigs.get(car.id);
-      if (existing && existing.modelId === targetModelId) return;
+      if (existing && existing.carId === car.carId && existing.colorId === car.colorId) {
+        continue;
+      }
       if (existing) {
         scene.remove(existing.rig.root);
+        disposeCarRig(existing.rig);
+        carRigs.delete(car.id);
       }
-      const def = getCarById(targetModelId);
-      const color = def.colors.find((c) => c.id === def.defaultColorId) ?? def.colors[0];
-      const realModel = buildModelById(targetModelId, def.defaultColorId);
+      const def = getCarById(car.carId);
+      const color = getCarColor(def, car.colorId);
+      const realModel = buildModelById(def.id, color.id);
       const baseModelScale = realModel.root.scale.x || 1;
-      const rig = wrapModelAsGameplayCarRig(car.archetype, realModel, def.canonicalLength, color.bodyHex);
+      const rig = wrapModelAsGameplayCarRig(
+        car.archetype,
+        realModel,
+        def.canonicalLength,
+        color.bodyHex
+      );
+      rig.shieldStyle = "startrek";
       rig.root.scale.setScalar(RC_CAR_SCALE * baseModelScale);
       scene.add(rig.root);
-      carRigs.set(car.id, { rig, modelId: targetModelId });
+      carRigs.set(car.id, { rig, carId: car.carId, colorId: car.colorId });
+    }
+
+    for (const [id, entry] of carRigs.entries()) {
+      if (!seenCarIds.has(id)) {
+        scene.remove(entry.rig.root);
+        disposeCarRig(entry.rig);
+        carRigs.delete(id);
+      }
+    }
+  }
+
+  // 3. Dynamic Playable World Loader (Belvoir Park <-> Wodonga CBD)
+  const searchParams = new URLSearchParams(window.location.search);
+  let activeTrackId: PlayableTrackId = parseTrackParam(searchParams.get("map"));
+  let activeWorld!: BelvoirPlayableWorld;
+  let activeSession: GameSession | null = null;
+  let sessionUnsubs: Array<() => void> = [];
+  let suppressTrackSync = false;
+  let hud: HudController | null = null;
+  let fallbackSim!: RaceSimulation;
+  let playgroundSpotIdx = -1;
+  let needsChaseCamReset = true;
+  let totalTimeSec = 0;
+
+  // Last known local car finish pose for celebratory Podium orbit
+  const podiumOrbitTarget = new THREE.Vector3(-12, 1.2, 0);
+  let hasPodiumOrbitTarget = false;
+
+  function applyTrackLighting(trackId: PlayableTrackId): void {
+    const isCbd = trackId === "wodonga-cbd";
+    if (isCbd) {
+      scene.background = new THREE.Color("#CBE4F6");
+      scene.fog = new THREE.Fog("#D8E7F2", 180, 520);
+      hemiLight.color.set("#F4F9FF");
+      hemiLight.groundColor.set("#A6B2BE");
+      hemiLight.intensity = 1.22;
+      keyLight.color.set("#FFF8E6");
+      keyLight.intensity = 1.42;
+      camera.far = 650;
+    } else {
+      scene.background = new THREE.Color("#87C7F4");
+      scene.fog = new THREE.Fog("#B8DDF6", 120, 340);
+      hemiLight.color.set("#F4F9FF");
+      hemiLight.groundColor.set("#D2C39A");
+      hemiLight.intensity = 1.22;
+      keyLight.color.set("#FFF8E6");
+      keyLight.intensity = 1.42;
+      camera.far = 450;
+    }
+    camera.updateProjectionMatrix();
+  }
+
+  function getExplorerSpots(): readonly ExplorerSpot[] {
+    return activeTrackId === "wodonga-cbd" ? WODONGA_CBD_SPOTS : BELVOIR_SPOTS;
+  }
+
+  function getExplorerIdleLabel(): string {
+    return activeTrackId === "wodonga-cbd" ? "🏛️ CBD Spots" : "🛝 Playground";
+  }
+
+  function getExplorerSpotPrefix(): string {
+    return activeTrackId === "wodonga-cbd" ? "🏛️ CBD" : "🛝 Spot";
+  }
+
+  function loadWorld(trackId: PlayableTrackId, force = false): void {
+    if (!force && activeWorld && activeTrackId === trackId) return;
+
+    clearEskyAnims();
+    clearCarRigs();
+    skidmarks.clear();
+    hazardVisuals.sync([], totalTimeSec, 1);
+
+    if (activeWorld) {
+      scene.remove(activeWorld.builtMap.root);
+      scene.remove(activeWorld.overlayGroup);
+      activeWorld.dispose();
+    }
+
+    activeTrackId = trackId;
+    activeWorld =
+      trackId === "wodonga-cbd"
+        ? createWodongaCbdPlayableWorld()
+        : createBelvoirPlayableWorld();
+    scene.add(activeWorld.builtMap.root);
+    scene.add(activeWorld.overlayGroup);
+
+    applyTrackLighting(trackId);
+    playgroundSpotIdx = -1;
+    if (pgBtn) pgBtn.textContent = getExplorerIdleLabel();
+    if (trackSelect) trackSelect.value = trackId;
+
+    if (activeSession instanceof SoloSession) {
+      activeSession.setWorld(activeWorld.worldData);
+      hud?.setSim(activeSession.simulation);
+    } else if (activeSession instanceof NetworkSession) {
+      activeSession.setWorld(activeWorld.worldData);
+      hud?.setWorld(activeWorld.worldData);
+    } else {
+      fallbackSim = new RaceSimulation("speed", activeWorld.worldData, RC_PHYSICS_PARAMS);
+      hud?.setSim(fallbackSim);
+    }
+
+    needsChaseCamReset = true;
+  }
+
+  loadWorld(activeTrackId, true);
+
+  // 4. Shadow Toggle Fix (recompiles material shadow state cleanly on toggle!)
+  function setShadowsEnabled(enabled: boolean): void {
+    renderer.shadowMap.enabled = enabled;
+    keyLight.castShadow = enabled;
+    renderer.shadowMap.needsUpdate = true;
+    const touched = new Set<THREE.Material>();
+    scene.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (let i = 0; i < mats.length; i++) {
+        const mat = mats[i];
+        if (mat && !touched.has(mat)) {
+          mat.needsUpdate = true;
+          touched.add(mat);
+        }
+      }
     });
   }
-  syncCarRigs();
-  chaseCam.reset(sim.player);
 
-  // Expose lightweight track inspection helper & optional ?wp=<idx> URL parameter for visual lap QA
-  const jumpToWaypoint = (wpIdx: number) => {
-    const wps = sim.world.track.waypoints;
-    const n = wps.length;
-    const i = ((wpIdx % n) + n) % n;
-    const curr = wps[i];
-    const next = wps[(i + 1) % n];
-    const yaw = Math.atan2(-(next.x - curr.x), -(next.z - curr.z));
-    const p = sim.player;
-    p.x = curr.x;
-    p.y = sim.world.getHeightAt(curr.x, curr.z);
-    p.z = curr.z;
-    p.yaw = yaw;
-    p.prevX = p.x;
-    p.prevY = p.y;
-    p.prevZ = p.z;
-    p.prevYaw = yaw;
-    p.vx = 0;
-    p.vy = 0;
-    p.vz = 0;
-    sim.countdownSec = 0;
-    sim.countdownStage = 0;
-    sim.aiEnabled = false;
-    chaseCam.reset(p);
-  };
-  (window as unknown as Record<string, unknown>).__dbrInspect = { sim, jumpToWaypoint };
+  // 5. Gameplay HUD Controller
+  hud = new HudController(fallbackSim, audio, {
+    usePresetLabels: true,
+    onSelectCar: (tuningId: DemoTuningId) => {
+      if (activeSession instanceof SoloSession) {
+        activeSession.updateLobby({ tuningId });
+        activeSession.simulation.setPlayerTuning(tuningId);
+      } else {
+        fallbackSim.setPlayerTuning(tuningId);
+      }
+    },
+    onToggleShadows: (enabled: boolean) => {
+      setShadowsEnabled(enabled);
+    },
+    onRespawn: () => {
+      if (activeSession instanceof SoloSession) {
+        activeSession.respawnLocalCar();
+        chaseCam.reset(activeSession.simulation.player);
+      }
+    },
+    onResetRace: () => {
+      if (activeSession instanceof SoloSession) {
+        resetRaceVisuals();
+        activeSession.startRace();
+        syncCarRigs(activeSession.simulation.cars);
+        chaseCam.reset(activeSession.simulation.player);
+      }
+    },
+  });
 
-  const carParam = searchParams.get("car");
-  if (carParam && CAR_CATALOG.some((c) => c.id === carParam)) {
-    playerCarId = carParam as BuiltInCarId;
-    syncCarRigs();
+  // Populate in-HUD 7-car model switcher (for Solo / Explorer quick swaps)
+  if (modelSelect) {
+    modelSelect.innerHTML = "";
+    for (const carDef of CAR_CATALOG) {
+      const opt = document.createElement("option");
+      opt.value = carDef.id;
+      opt.textContent = carDef.displayName;
+      modelSelect.appendChild(opt);
+    }
+    modelSelect.addEventListener("change", () => {
+      const nextCarId = modelSelect.value as CarId;
+      const def = getCarById(nextCarId);
+      const color = getCarColor(def, def.defaultColorId);
+      if (activeSession instanceof SoloSession) {
+        activeSession.updateLobby({ carId: def.id, colorId: color.id });
+        const p = activeSession.simulation.player;
+        p.carId = def.id;
+        p.colorId = color.id;
+        p.bodyHex = color.bodyHex;
+        syncCarRigs(activeSession.simulation.cars);
+      }
+      modelSelect.blur();
+      hud?.showBanner(`CAR: ${def.displayName.toUpperCase()}`, "#38BDF8", 1.4);
+    });
   }
-  const wpParam = searchParams.get("wp");
-  if (wpParam !== null && Number.isFinite(Number(wpParam))) {
-    jumpToWaypoint(Math.floor(Number(wpParam)));
+
+  // Hot-swap circuit from in-HUD map dropdown during Solo / Explorer runs
+  if (trackSelect) {
+    trackSelect.value = activeTrackId;
+    trackSelect.addEventListener("change", () => {
+      const nextTrack: PlayableTrackId =
+        trackSelect.value === "wodonga-cbd" ? "wodonga-cbd" : "belvoir";
+      if (activeSession instanceof SoloSession) {
+        activeSession.updateHostSettings({ trackId: nextTrack });
+        loadWorld(nextTrack);
+        activeSession.startRace();
+        syncCarRigs(activeSession.simulation.cars);
+        chaseCam.reset(activeSession.simulation.player);
+        hud?.showBanner(
+          nextTrack === "wodonga-cbd"
+            ? "WODONGA CBD STREET CIRCUIT • HIGH ST → ELGIN → HOVELL"
+            : "BELVOIR PARK RC • STAY INSIDE THE WITCH'S HATS!",
+          "#F59E0B",
+          2.2
+        );
+      } else {
+        loadWorld(nextTrack);
+      }
+      trackSelect.blur();
+    });
   }
 
-  // Explorer quick-jump spots (Belvoir Park Playground ramps/slides OR Wodonga CBD landmarks)
-  const PLAYGROUND_SPOTS: ReadonlyArray<{ label: string; x: number; z: number; aimX: number; aimZ: number }> = isWodongaCbd
-    ? [
-        { label: "HIGH ST START & WATER TOWER", x: -83.2, z: 162.0, aimX: -83.8, aimZ: 70.0 },
-        { label: "ELGIN BLVD & MANN CENTRAL", x: -58.0, z: -206.0, aimX: 42.0, aimZ: -151.0 },
-        { label: "ELGIN / HOVELL PALM ROUNDABOUT", x: 97.0, z: -121.0, aimX: 127.0, aimZ: -109.0 },
-        { label: "HOVELL ST • THE CUBE & HYPHEN", x: 31.8, z: 43.2, aimX: 8.5, aimZ: 84.0 },
-        { label: "LAWRENCE STREET ROUNDABOUT", x: -42.0, z: 214.0, aimX: -42.0, aimZ: 260.0 },
-      ]
-    : [
-        { label: "STAGE 1 MAIN BOARDWALK & SLIDES", x: -11.9, z: -15.7, aimX: -19.74, aimZ: -12.21 },
-        { label: "STAGE 1 LOG TOWER STAIRS & SLIDE", x: -10.5, z: -3.7, aimX: -15.2, aimZ: -5.6 },
-        { label: "STAGE 1 TODDLER RAMP & YELLOW SLIDE", x: -6.1, z: 6.2, aimX: -6.1, aimZ: 10.0 },
-        { label: "WOODEN CREEK BRIDGE → STAGE 2", x: -33.2, z: 14.2, aimX: -43.0, aimZ: 11.8 },
-        { label: "SOUTH CLIMBER RAMP & LIBERTY SWING", x: -29.0, z: 39.2, aimX: -29.0, aimZ: 35.3 },
-      ];
-  const explorerIdleLabel = isWodongaCbd ? "🏛️ CBD Spots" : "🛝 Playground";
-  const explorerSpotPrefix = isWodongaCbd ? "🏛️ CBD" : "🛝 Spot";
-  let playgroundSpotIdx = -1;
+  // 6. Session Management & Sunlit VicRoads Menu Controller
+  function setHudVisibility(visible: boolean, isMultiplayer: boolean): void {
+    hudRoot.classList.toggle("hidden", !visible);
+    if (!visible) {
+      tunerDrawer?.classList.remove("open");
+      tunerToggleBtn?.classList.remove("active");
+    }
+    if (carSwitcherPanel) {
+      carSwitcherPanel.style.display = isMultiplayer ? "none" : "";
+    }
+    if (pgBtn) {
+      pgBtn.style.display = isMultiplayer ? "none" : "";
+    }
+    if (tunerToggleBtn) {
+      tunerToggleBtn.style.display = isMultiplayer ? "none" : "";
+    }
+    if (isMultiplayer) {
+      tunerDrawer?.classList.remove("open");
+      tunerToggleBtn?.classList.remove("active");
+    }
+  }
 
+  function applySessionPhase(session: GameSession, phase: RacePhase): void {
+    const isMultiplayer = session.mode === "host" || session.mode === "join";
+
+    if (phase === "countdown" || phase === "racing") {
+      const targetTrack: PlayableTrackId =
+        session.lobby.trackId === "wodonga-cbd" ? "wodonga-cbd" : "belvoir";
+      if (activeTrackId !== targetTrack) {
+        loadWorld(targetTrack);
+      }
+
+      if (phase === "countdown" || menu.getScreen() !== "hidden") {
+        resetRaceVisuals();
+        needsChaseCamReset = true;
+      }
+
+      if (session instanceof SoloSession) {
+        hud?.setSim(session.simulation);
+        if (modelSelect) modelSelect.value = session.simulation.player.carId;
+      } else {
+        hud?.setWorld(activeWorld.worldData);
+      }
+
+      menu.showScreen("hidden");
+      setHudVisibility(true, isMultiplayer);
+
+      if (phase === "countdown" || session.mode === "explorer") {
+        hud?.showBanner(
+          session.mode === "explorer"
+            ? activeTrackId === "wodonga-cbd"
+              ? "WODONGA CBD FREE-ROAM • EXPLORE & TEST SHORTCUTS!"
+              : "BELVOIR PARK EXPLORER • TEST RAMPS, SLIDES & LINES!"
+            : activeTrackId === "wodonga-cbd"
+            ? "WODONGA CBD STREET CIRCUIT • HIGH ST → ELGIN → HOVELL"
+            : "BELVOIR PARK RC • STAY INSIDE THE WITCH'S HATS!",
+          "#F59E0B",
+          2.6
+        );
+      }
+    } else if (phase === "finished") {
+      setHudVisibility(false, isMultiplayer);
+      if (session.results) {
+        menu.showResults(session.results);
+      } else {
+        menu.showScreen("podium");
+      }
+    } else {
+      // "lobby" -> return to Paddock with clean background park flyover
+      setHudVisibility(false, isMultiplayer);
+      resetRaceVisuals();
+      clearCarRigs();
+      hasPodiumOrbitTarget = false;
+      menu.showScreen("paddock");
+    }
+  }
+
+  function detachSession(): void {
+    for (let i = 0; i < sessionUnsubs.length; i++) {
+      try {
+        sessionUnsubs[i]();
+      } catch {
+        // Ignore teardown errors
+      }
+    }
+    sessionUnsubs = [];
+    if (activeSession) {
+      activeSession.dispose();
+      activeSession = null;
+    }
+    resetRaceVisuals();
+    clearCarRigs();
+    hasPodiumOrbitTarget = false;
+    setHudVisibility(false, false);
+  }
+
+  function attachSession(session: GameSession, bindToMenu = true): void {
+    detachSession();
+    activeSession = session;
+
+    if (session instanceof SoloSession) {
+      hud?.setSim(session.simulation);
+    } else {
+      hud?.setWorld(activeWorld.worldData);
+    }
+
+    sessionUnsubs.push(
+      session.onLobbyChange((lobby) => {
+        if (suppressTrackSync) return;
+        const lobbyTrack: PlayableTrackId =
+          lobby.trackId === "wodonga-cbd" ? "wodonga-cbd" : "belvoir";
+        if (activeTrackId !== lobbyTrack) {
+          loadWorld(lobbyTrack);
+        }
+      }),
+      session.onPhaseChange((phase) => {
+        if (suppressTrackSync) return;
+        applySessionPhase(session, phase);
+      })
+    );
+
+    if (bindToMenu) {
+      menu.bindSession(session);
+    }
+    applySessionPhase(session, session.phase);
+  }
+
+  async function startSessionMode(
+    mode: SessionMode,
+    options?: {
+      joinUrl?: string;
+      playerName?: string;
+      trackId?: PlayableTrackId;
+    }
+  ): Promise<void> {
+    audio.unlock();
+    const playerName = options?.playerName ?? menu.getPlayerName();
+
+    if (mode === "solo" || mode === "explorer") {
+      const targetTrack: PlayableTrackId = options?.trackId ?? menu.getSelectedTrackId();
+      if (activeTrackId !== targetTrack) {
+        loadWorld(targetTrack);
+      }
+      const session = new SoloSession({
+        mode,
+        world: activeWorld.worldData,
+        trackId: targetTrack,
+        playerName,
+      });
+      attachSession(session, true);
+      return;
+    }
+
+    if (mode === "host") {
+      const targetTrack: PlayableTrackId = options?.trackId ?? menu.getSelectedTrackId();
+      if (activeTrackId !== targetTrack) {
+        loadWorld(targetTrack);
+      }
+
+      let wsUrl: string;
+      if (options?.joinUrl) {
+        wsUrl = normalizeLanWsUrl(options.joinUrl);
+      } else {
+        const bridge = getDesktopBridge();
+        if (bridge?.startHostServer) {
+          const hostInfo = await bridge.startHostServer({
+            port: GAME_CONFIG.DEFAULT_SERVER_PORT,
+          });
+          wsUrl = hostInfo.lanUrl
+            ? normalizeLanWsUrl(hostInfo.lanUrl)
+            : `ws://127.0.0.1:${hostInfo.port || GAME_CONFIG.DEFAULT_SERVER_PORT}/ws`;
+        } else {
+          wsUrl = normalizeLanWsUrl("");
+        }
+      }
+
+      const session = new NetworkSession({
+        mode: "host",
+        serverUrl: wsUrl,
+        playerName,
+        world: activeWorld.worldData,
+      });
+      attachSession(session, true);
+      return;
+    }
+
+    // "join"
+    const wsUrl = normalizeLanWsUrl(options?.joinUrl ?? "");
+    const session = new NetworkSession({
+      mode: "join",
+      serverUrl: wsUrl,
+      playerName,
+      world: activeWorld.worldData,
+    });
+    attachSession(session, true);
+  }
+
+  const menu = new MenuController(menuRoot, {
+    onSelectMode: (mode, options) => startSessionMode(mode, options),
+    onPreviewTrack: (trackId) => {
+      if (suppressTrackSync) return;
+      loadWorld(trackId);
+    },
+    onPlayClick: () => {
+      audio.unlock();
+      audio.playUiClick();
+    },
+    onPlayHorn: (carId) => {
+      audio.unlock();
+      audio.playCarHorn(carId);
+    },
+    onLeaveSession: () => {
+      detachSession();
+    },
+  });
+
+  // Top-right HUD "← Menu" button: returns cleanly to Paddock (Solo/Explorer/Host) or Main Menu (LAN guest)
+  backMenuBtn?.addEventListener("click", () => {
+    audio.unlock();
+    audio.playUiClick();
+    if (activeSession) {
+      if (
+        activeSession.mode === "solo" ||
+        activeSession.mode === "explorer" ||
+        activeSession.isHost
+      ) {
+        activeSession.returnToLobby();
+      } else {
+        detachSession();
+        menu.bindSession(null);
+        menu.showScreen("title");
+      }
+    } else {
+      setHudVisibility(false, false);
+      menu.showScreen("title");
+    }
+    backMenuBtn.blur();
+  });
+
+  // 7. Playground / CBD Free-Roam Spot Jumper (Solo / Explorer)
   function jumpToPlaygroundSpot(idx: number): void {
-    const spot = PLAYGROUND_SPOTS[idx];
+    if (!(activeSession instanceof SoloSession)) return;
+    const spots = getExplorerSpots();
+    const spot = spots[idx];
+    if (!spot) return;
+
+    const sim = activeSession.simulation;
     const yaw = Math.atan2(-(spot.aimX - spot.x), -(spot.aimZ - spot.z));
     const p = sim.player;
     p.x = spot.x;
@@ -273,152 +742,237 @@ function bootBelvoirGame(): void {
     if (cdEl) cdEl.classList.remove("show");
     sim.aiEnabled = false;
     chaseCam.reset(p);
-    hud.showBanner(
-      `${isWodongaCbd ? "CBD FREE-ROAM" : "PLAYGROUND FREE-ROAM"}: ${spot.label}`,
+    hud?.showBanner(
+      `${activeTrackId === "wodonga-cbd" ? "CBD FREE-ROAM" : "PLAYGROUND FREE-ROAM"}: ${spot.label}`,
       "#34D399",
       2.4
     );
   }
 
-  const pgBtn = document.getElementById("btn-playground-mode") as HTMLButtonElement | null;
-  if (pgBtn) pgBtn.textContent = explorerIdleLabel;
   function cyclePlaygroundExplorer(): void {
+    if (!(activeSession instanceof SoloSession)) return;
     audio.unlock();
     audio.playUiClick();
+    const spots = getExplorerSpots();
     playgroundSpotIdx++;
-    if (playgroundSpotIdx >= PLAYGROUND_SPOTS.length) {
+    if (playgroundSpotIdx >= spots.length) {
       playgroundSpotIdx = -1;
-      sim.aiEnabled = true;
-      sim.reset(sim.player.tuningId);
-      skidmarks.clear();
-      syncCarRigs();
-      chaseCam.reset(sim.player);
-      if (pgBtn) pgBtn.textContent = explorerIdleLabel;
-      hud.showBanner(
-        isWodongaCbd ? "BACK TO WODONGA CBD RACE GRID" : "BACK TO BELVOIR PARK RACE GRID",
+      resetRaceVisuals();
+      activeSession.startRace();
+      syncCarRigs(activeSession.simulation.cars);
+      chaseCam.reset(activeSession.simulation.player);
+      if (pgBtn) pgBtn.textContent = getExplorerIdleLabel();
+      hud?.showBanner(
+        activeTrackId === "wodonga-cbd"
+          ? "BACK TO WODONGA CBD RACE GRID"
+          : "BACK TO BELVOIR PARK RACE GRID",
         "#F59E0B",
         1.8
       );
     } else {
       jumpToPlaygroundSpot(playgroundSpotIdx);
-      if (pgBtn) pgBtn.textContent = `${explorerSpotPrefix} ${playgroundSpotIdx + 1}/${PLAYGROUND_SPOTS.length}`;
+      if (pgBtn) pgBtn.textContent = `${getExplorerSpotPrefix()} ${playgroundSpotIdx + 1}/${spots.length}`;
     }
     pgBtn?.blur();
   }
   pgBtn?.addEventListener("click", cyclePlaygroundExplorer);
 
-  const demoMode = searchParams.get("demo"); // optional QA preview: "brake" | "reverse" | "thong_slam" | "shield" | "snag"
-  for (const { rig } of carRigs.values()) {
-    rig.shieldStyle = "startrek";
-  }
-  if (demoMode) {
+  // QA helper: jump directly to any track waypoint
+  function jumpToWaypoint(wpIdx: number): void {
+    if (!(activeSession instanceof SoloSession)) {
+      const quick = new SoloSession({
+        mode: "solo",
+        world: activeWorld.worldData,
+        trackId: activeTrackId,
+        playerName: menu.getPlayerName(),
+        autoStart: true,
+      });
+      attachSession(quick, true);
+    }
+    if (!(activeSession instanceof SoloSession)) return;
+    const sim = activeSession.simulation;
+    const wps = sim.world.track.waypoints;
+    const n = wps.length;
+    const i = ((wpIdx % n) + n) % n;
+    const curr = wps[i];
+    const next = wps[(i + 1) % n];
+    const yaw = Math.atan2(-(next.x - curr.x), -(next.z - curr.z));
+    const p = sim.player;
+    p.x = curr.x;
+    p.y = sim.world.getHeightAt(curr.x, curr.z);
+    p.z = curr.z;
+    p.yaw = yaw;
+    p.prevX = p.x;
+    p.prevY = p.y;
+    p.prevZ = p.z;
+    p.prevYaw = yaw;
+    p.vx = 0;
+    p.vy = 0;
+    p.vz = 0;
     sim.countdownSec = 0;
     sim.countdownStage = 0;
     sim.aiEnabled = false;
-    if (demoMode === "snag") {
-      // Spawn a Bunnings Snag cleanly on open asphalt to the front-left of the player car
-      const p = sim.player;
-      const fx = -Math.sin(p.yaw);
-      const fz = -Math.cos(p.yaw);
-      const rx = Math.cos(p.yaw);
-      const rz = -Math.sin(p.yaw);
-      const sx = p.x + fx * 1.15 - rx * 0.95;
-      const sz = p.z + fz * 1.15 - rz * 0.95;
-      sim.hazards.push({
-        id: "demo_snag_bread",
-        powerUpId: "safety_cone",
-        variant: "snag_bread",
-        ownerId: "demo",
-        targetId: null,
-        x: sx,
-        y: sim.world.getHeightAt(sx, sz),
-        z: sz,
-        vx: 0,
-        vy: 0,
-        vz: 0,
-        yaw: p.yaw + 0.4,
-        ageSec: 0.5,
-        radius: 0.95 * RC_CAR_SCALE,
-        ttlSec: 99,
-        armDelaySec: 0,
-        phase: "travel",
-        lockTimerSec: 0,
-        warnedTarget: false,
-        waypointIndex: p.waypointIndex,
-      });
-    }
+    syncCarRigs(sim.cars);
+    chaseCam.reset(p);
   }
 
-  // 4. Circuit Map & 7-Car Model Selector dropdowns
-  const trackSelect = document.getElementById("belvoir-track-select") as HTMLSelectElement | null;
-  if (trackSelect) {
-    trackSelect.value = activeMapId;
-    trackSelect.addEventListener("change", () => {
-      const nextUrl = new URL(window.location.href);
-      nextUrl.searchParams.set("map", trackSelect.value);
-      nextUrl.searchParams.set("car", playerCarId);
-      nextUrl.searchParams.delete("mode");
-      nextUrl.searchParams.delete("spot");
-      nextUrl.searchParams.delete("wp");
-      window.location.href = nextUrl.toString();
+  // Expose QA & automation inspection hook
+  (window as unknown as Record<string, unknown>).__dbrInspect = {
+    get session() {
+      return activeSession;
+    },
+    get sim() {
+      return activeSession instanceof SoloSession ? activeSession.simulation : fallbackSim;
+    },
+    menu,
+    loadWorld,
+    jumpToWaypoint,
+    renderer,
+  };
+
+  // 8. Boot Mode Dispatch (Quick-Play QA Bypass, Auto-Join LAN, or Sunlit Main Menu)
+  const modeParam = (searchParams.get("mode") ?? "").toLowerCase();
+  const demoMode = searchParams.get("demo");
+  const wpParam = searchParams.get("wp");
+  const joinParam = searchParams.get("join");
+  const carParam = searchParams.get("car");
+  const isQuickPlay =
+    searchParams.get("quickplay") === "1" ||
+    wpParam !== null ||
+    Boolean(demoMode) ||
+    modeParam === "playground";
+  const isLanHostedPort =
+    window.location.port === String(GAME_CONFIG.DEFAULT_SERVER_PORT);
+
+  if (isQuickPlay) {
+    const requestedTrackId = activeTrackId;
+    const requestedCarDef =
+      carParam && CAR_CATALOG.some((c) => c.id === carParam)
+        ? getCarById(carParam)
+        : getCarById("mx5_nd");
+    const quickSession = new SoloSession({
+      mode: modeParam === "playground" ? "explorer" : "solo",
+      world: activeWorld.worldData,
+      trackId: requestedTrackId,
+      carId: requestedCarDef.id,
+      colorId: requestedCarDef.defaultColorId,
+      tuningId: "speed",
+      playerName: menu.getPlayerName(),
+      autoStart: false,
     });
-  }
-
-  const modelSelect = document.getElementById("belvoir-car-model") as HTMLSelectElement | null;
-  if (modelSelect) {
-    modelSelect.innerHTML = "";
-    for (const carDef of CAR_CATALOG) {
-      const opt = document.createElement("option");
-      opt.value = carDef.id;
-      opt.textContent = carDef.displayName;
-      if (carDef.id === playerCarId) opt.selected = true;
-      modelSelect.appendChild(opt);
-    }
-    modelSelect.addEventListener("change", () => {
-      playerCarId = modelSelect.value as BuiltInCarId;
-      syncCarRigs();
-      modelSelect.blur();
-      hud.showBanner(`CAR: ${getCarById(playerCarId).displayName.toUpperCase()}`, "#38BDF8", 1.4);
+    // Bind to MenuController without clobbering URL-requested ?map= / ?car= overrides
+    suppressTrackSync = true;
+    attachSession(quickSession, true);
+    quickSession.updateHostSettings({ trackId: requestedTrackId });
+    quickSession.updateLobby({
+      carId: requestedCarDef.id,
+      colorId: requestedCarDef.defaultColorId,
+      tuningId: "speed",
     });
+    suppressTrackSync = false;
+    quickSession.startRace();
+    syncCarRigs(quickSession.simulation.cars);
+    chaseCam.reset(quickSession.simulation.player);
+
+    if (wpParam !== null && Number.isFinite(Number(wpParam))) {
+      jumpToWaypoint(Math.floor(Number(wpParam)));
+    }
+    if (modeParam === "playground") {
+      const spots = getExplorerSpots();
+      const spotArg = Number(searchParams.get("spot") ?? "0");
+      playgroundSpotIdx = Number.isFinite(spotArg)
+        ? Math.max(0, Math.min(spots.length - 1, Math.floor(spotArg)))
+        : 0;
+      jumpToPlaygroundSpot(playgroundSpotIdx);
+      if (pgBtn) pgBtn.textContent = `${getExplorerSpotPrefix()} ${playgroundSpotIdx + 1}/${spots.length}`;
+    }
+    if (demoMode) {
+      const sim = quickSession.simulation;
+      sim.countdownSec = 0;
+      sim.countdownStage = 0;
+      sim.aiEnabled = false;
+      if (demoMode === "snag") {
+        const p = sim.player;
+        const fx = -Math.sin(p.yaw);
+        const fz = -Math.cos(p.yaw);
+        const rx = Math.cos(p.yaw);
+        const rz = -Math.sin(p.yaw);
+        const sx = p.x + fx * 1.15 - rx * 0.95;
+        const sz = p.z + fz * 1.15 - rz * 0.95;
+        sim.hazards.push({
+          id: "demo_snag_bread",
+          powerUpId: "safety_cone",
+          variant: "snag_bread",
+          ownerId: "demo",
+          targetId: null,
+          x: sx,
+          y: sim.world.getHeightAt(sx, sz),
+          z: sz,
+          vx: 0,
+          vy: 0,
+          vz: 0,
+          yaw: p.yaw + 0.4,
+          ageSec: 0.5,
+          radius: 0.95 * RC_CAR_SCALE,
+          ttlSec: 99,
+          armDelaySec: 0,
+          phase: "travel",
+          lockTimerSec: 0,
+          warnedTarget: false,
+          waypointIndex: p.waypointIndex,
+        });
+      }
+    }
+  } else if (modeParam === "host") {
+    void startSessionMode("host", {
+      trackId: activeTrackId,
+      playerName: menu.getPlayerName(),
+    });
+  } else if (joinParam !== null || isLanHostedPort) {
+    // Friends opening the host's QR/LAN URL (port 3000 or ?join=) drop straight into the Paddock!
+    void startSessionMode("join", {
+      joinUrl: joinParam ?? "",
+      playerName: menu.getPlayerName(),
+    });
+  } else {
+    setHudVisibility(false, false);
+    menu.showScreen("title");
   }
 
-  // 5. Full Gameplay HUD & Live Tuner (with clean Top Speed / Acceleration / Handling labels)
-  const hud = new HudController(sim, audio, {
-    usePresetLabels: true,
-    onSelectCar: (tuningId: DemoTuningId) => {
-      sim.setPlayerTuning(tuningId);
-      syncCarRigs();
-    },
-    onToggleShadows: (enabled: boolean) => {
-      renderer.shadowMap.enabled = enabled;
-      keyLight.castShadow = enabled;
-    },
-    onRespawn: () => {
-      sim.respawnPlayer();
-      chaseCam.reset(sim.player);
-    },
-    onResetRace: () => {
-      for (const anim of activeEskyAnims) anim.pickup.dispose();
-      activeEskyAnims.length = 0;
-      eskyAnimPadIds.clear();
-      for (const crate of belvoir.itemCrateMeshes.values()) resetEsky(crate);
-      sim.reset(sim.player.tuningId);
-      skidmarks.clear();
-      syncCarRigs();
-      chaseCam.reset(sim.player);
-    },
-  });
-
-  if (searchParams.get("mode") === "playground") {
-    const spotArg = Number(searchParams.get("spot") ?? "0");
-    playgroundSpotIdx = Number.isFinite(spotArg) ? Math.max(0, Math.min(PLAYGROUND_SPOTS.length - 1, Math.floor(spotArg))) : 0;
-    jumpToPlaygroundSpot(playgroundSpotIdx);
-    if (pgBtn) pgBtn.textContent = `${explorerSpotPrefix} ${playgroundSpotIdx + 1}/${PLAYGROUND_SPOTS.length}`;
-  }
-
-  // 6. Keyboard Controls
+  // 9. Keyboard & Viewport Listeners (Zero-GC Scratch Input State)
   const keysDown = new Set<string>();
   let lookBackHeld = false;
+
+  const pressedKeys: PressedKeysState = {
+    w: false,
+    a: false,
+    s: false,
+    d: false,
+    space: false,
+    enter: false,
+  };
+  const playerInput: DriverInput = {
+    steer: 0,
+    throttle: 0,
+    reverse: 0,
+    brakeDrift: false,
+    usePowerUp: false,
+  };
+
+  function updateScratchInputs(): void {
+    pressedKeys.w = keysDown.has("KeyW") || keysDown.has("ArrowUp");
+    pressedKeys.a = keysDown.has("KeyA") || keysDown.has("ArrowLeft");
+    pressedKeys.s = keysDown.has("KeyS") || keysDown.has("ArrowDown");
+    pressedKeys.d = keysDown.has("KeyD") || keysDown.has("ArrowRight");
+    pressedKeys.space = keysDown.has("Space");
+    pressedKeys.enter = keysDown.has("Enter");
+
+    playerInput.steer = (pressedKeys.d ? 1 : 0) - (pressedKeys.a ? 1 : 0);
+    playerInput.throttle = pressedKeys.w ? 1 : 0;
+    playerInput.reverse = pressedKeys.s ? 1 : 0;
+    playerInput.brakeDrift = pressedKeys.space;
+    playerInput.usePowerUp = pressedKeys.enter;
+  }
 
   const isDriveKey = (code: string) =>
     code === "KeyW" ||
@@ -434,10 +988,15 @@ function bootBelvoirGame(): void {
 
   window.addEventListener("keydown", (e) => {
     audio.unlock();
+
+    // Never intercept typing/keys while Menu UI is visible
+    if (menu.getScreen() !== "hidden") return;
+
     if (isDriveKey(e.code)) {
       if (
         document.activeElement &&
-        (document.activeElement.tagName === "BUTTON" || document.activeElement.tagName === "SELECT")
+        (document.activeElement.tagName === "BUTTON" ||
+          document.activeElement.tagName === "SELECT")
       ) {
         (document.activeElement as HTMLElement).blur();
       }
@@ -446,27 +1005,30 @@ function bootBelvoirGame(): void {
     keysDown.add(e.code);
     if (e.code === "KeyC") lookBackHeld = true;
 
-    if (!e.repeat) {
+    if (!e.repeat && activeSession instanceof SoloSession) {
       if (e.code === "Digit1") {
         audio.playUiClick();
-        sim.setPlayerTuning("speed");
-        hud.syncCarButtons("speed");
-        hud.showBanner("TUNING: TOP SPEED", "#C92A2A", 1.2);
+        activeSession.updateLobby({ tuningId: "speed" });
+        activeSession.simulation.setPlayerTuning("speed");
+        hud?.syncCarButtons("speed");
+        hud?.showBanner("TUNING: TOP SPEED", "#C92A2A", 1.2);
       } else if (e.code === "Digit2") {
         audio.playUiClick();
-        sim.setPlayerTuning("acceleration");
-        hud.syncCarButtons("acceleration");
-        hud.showBanner("TUNING: ACCELERATION", "#EA580C", 1.2);
+        activeSession.updateLobby({ tuningId: "acceleration" });
+        activeSession.simulation.setPlayerTuning("acceleration");
+        hud?.syncCarButtons("acceleration");
+        hud?.showBanner("TUNING: ACCELERATION", "#EA580C", 1.2);
       } else if (e.code === "Digit3") {
         audio.playUiClick();
-        sim.setPlayerTuning("handling");
-        hud.syncCarButtons("handling");
-        hud.showBanner("TUNING: HANDLING", "#2563EB", 1.2);
+        activeSession.updateLobby({ tuningId: "handling" });
+        activeSession.simulation.setPlayerTuning("handling");
+        hud?.syncCarButtons("handling");
+        hud?.showBanner("TUNING: HANDLING", "#2563EB", 1.2);
       } else if (e.code === "KeyR") {
         audio.playUiClick();
-        sim.respawnPlayer();
-        chaseCam.reset(sim.player);
-        hud.showBanner("RESPAWNED ON TRACK", "#60A5FA", 1.0);
+        activeSession.respawnLocalCar();
+        chaseCam.reset(activeSession.simulation.player);
+        hud?.showBanner("RESPAWNED ON TRACK", "#60A5FA", 1.0);
       } else if (e.code === "KeyP") {
         cyclePlaygroundExplorer();
       }
@@ -490,38 +1052,81 @@ function bootBelvoirGame(): void {
   window.addEventListener("resize", () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
+    renderer.setPixelRatio(
+      Math.min(window.devicePixelRatio || 1, GAME_CONFIG.PERF_BUDGET.MAX_PIXEL_RATIO)
+    );
     renderer.setSize(window.innerWidth, window.innerHeight);
   });
 
-  function readPressedKeys(): PressedKeysState {
-    return {
-      w: keysDown.has("KeyW") || keysDown.has("ArrowUp"),
-      a: keysDown.has("KeyA") || keysDown.has("ArrowLeft"),
-      s: keysDown.has("KeyS") || keysDown.has("ArrowDown"),
-      d: keysDown.has("KeyD") || keysDown.has("ArrowRight"),
-      space: keysDown.has("Space"),
-      enter: keysDown.has("Enter"),
-    };
+  // 10. Flyover Camera Helper (Menu / Paddock / Podium)
+  const flyoverLookAt = new THREE.Vector3();
+  function updateFlyoverCamera(elapsedSec: number, dt: number): void {
+    const smoothFov = 1 - Math.exp(-6 * dt);
+    if (Math.abs(camera.fov - 62) > 0.05) {
+      camera.fov += (62 - camera.fov) * smoothFov;
+      camera.updateProjectionMatrix();
+    }
+
+    if (menu.getScreen() === "podium" && hasPodiumOrbitTarget) {
+      const angle = elapsedSec * 0.32;
+      const radius = 6.8;
+      const camX = podiumOrbitTarget.x + Math.cos(angle) * radius;
+      const camZ = podiumOrbitTarget.z + Math.sin(angle) * radius;
+      const camY = podiumOrbitTarget.y + 3.1 + Math.sin(elapsedSec * 0.7) * 0.35;
+      camera.position.set(camX, camY, camZ);
+      flyoverLookAt.set(podiumOrbitTarget.x, podiumOrbitTarget.y + 0.65, podiumOrbitTarget.z);
+      camera.lookAt(flyoverLookAt);
+      return;
+    }
+
+    if (activeTrackId === "wodonga-cbd") {
+      // Gentle aerial sweep over High St, Water Tower, The Cube & Hyphen
+      const angle = elapsedSec * 0.09 + 0.6;
+      const cx = -30;
+      const cz = 88;
+      const radius = 74;
+      camera.position.set(
+        cx + Math.cos(angle) * radius,
+        32 + Math.sin(elapsedSec * 0.22) * 4.5,
+        cz + Math.sin(angle) * radius
+      );
+      flyoverLookAt.set(-32, 4.5, 86);
+      camera.lookAt(flyoverLookAt);
+    } else {
+      // Sunlit aerial orbit over Belvoir Park Stage 1 playground, lagoon & start straight
+      const angle = elapsedSec * 0.11 + 0.9;
+      const cx = -13;
+      const cz = 1;
+      const radius = 34;
+      camera.position.set(
+        cx + Math.cos(angle) * radius,
+        16.5 + Math.sin(elapsedSec * 0.28) * 2.4,
+        cz + Math.sin(angle) * radius
+      );
+      flyoverLookAt.set(-14, 1.8, -2);
+      camera.lookAt(flyoverLookAt);
+    }
   }
 
-  function buildPlayerInput(pressed: PressedKeysState): DriverInput {
-    return {
-      steer: (pressed.d ? 1 : 0) - (pressed.a ? 1 : 0),
-      throttle: pressed.w ? 1 : 0,
-      reverse: pressed.s ? 1 : 0,
-      brakeDrift: pressed.space,
-      usePowerUp: pressed.enter,
-    };
-  }
+  // Idle car state to softly calm engine audio while Menu / Podium is open
+  const idleAudioCar: SimCarState = {
+    ...fallbackSim.player,
+    speed: 0,
+    boostSec: 0,
+    drifting: false,
+    cornerScrub: 0,
+    roadGrip: 1,
+    rouletteSec: 0,
+  };
 
-  // 7. Fixed 60 Hz Simulation + Sub-Step Interpolated Render Loop
+  // 11. Main 60/120 Hz Render Loop
   const FIXED_DT = 1 / GAME_CONFIG.PHYSICS_HZ;
   const SHADOW_TEXEL_SIZE = (shadowHalf * 2) / GAME_CONFIG.PERF_BUDGET.SHADOW_MAP_SIZE;
-  let accumulator = 0;
+  let fxAccum = 0;
   let lastTimeMs = performance.now();
-  let totalTimeSec = 0;
 
   const frameDeltasMs = new Float32Array(60);
+  const perfSortScratch = new Float32Array(60);
   let frameDeltaCursor = 0;
   let frameDeltaCount = 0;
   let perfPublishAccum = 0;
@@ -534,183 +1139,247 @@ function bootBelvoirGame(): void {
     lastTimeMs = nowMs;
     totalTimeSec += frameDt;
 
+    // Frame pacing telemetry (zero-GC scratch sort)
     frameDeltasMs[frameDeltaCursor] = rawDtMs;
     frameDeltaCursor = (frameDeltaCursor + 1) % frameDeltasMs.length;
     if (frameDeltaCount < frameDeltasMs.length) frameDeltaCount++;
     perfPublishAccum += frameDt;
     if (perfPublishAccum >= 0.25 && frameDeltaCount > 4) {
       perfPublishAccum = 0;
-      const sample = Array.from(frameDeltasMs.subarray(0, frameDeltaCount)).sort((a, b) => a - b);
-      const sum = sample.reduce((acc, v) => acc + v, 0);
-      const avgMs = sum / sample.length;
-      const p95Ms = sample[Math.min(sample.length - 1, Math.floor(sample.length * 0.95))];
-      const maxMs = sample[sample.length - 1];
-      hud.updatePerfStats(1000 / Math.max(1, avgMs), p95Ms, maxMs);
-    }
-
-    const pressed = readPressedKeys();
-    const playerInput = buildPlayerInput(pressed);
-
-    accumulator += frameDt;
-    let steps = 0;
-    while (accumulator >= FIXED_DT && steps < 4) {
-      sim.step(FIXED_DT, playerInput);
-      for (const car of sim.cars) {
-        particles.emitForCar(car);
-        skidmarks.emitForCar(car);
+      let sum = 0;
+      for (let i = 0; i < frameDeltaCount; i++) {
+        const v = frameDeltasMs[i];
+        perfSortScratch[i] = v;
+        sum += v;
       }
-      accumulator -= FIXED_DT;
-      steps++;
-    }
-    if (steps === 4 && accumulator > FIXED_DT) {
-      accumulator = 0;
+      const slice = perfSortScratch.subarray(0, frameDeltaCount);
+      slice.sort();
+      const avgMs = sum / frameDeltaCount;
+      const p95Ms = slice[Math.min(frameDeltaCount - 1, Math.floor(frameDeltaCount * 0.95))];
+      const maxMs = slice[frameDeltaCount - 1];
+      hud?.updatePerfStats(1000 / Math.max(1, avgMs), p95Ms, maxMs);
     }
 
-    const alpha = Math.max(0, Math.min(1, accumulator / FIXED_DT));
+    const menuVisible = menu.getScreen() !== "hidden";
+    let anyShieldActive = false;
+    let nearestShieldDist = Infinity;
 
-    const events = sim.drainEvents();
-    if (events.length > 0) {
-      audio.handleEvents(events, sim.player.id);
-      hud.handleEvents(events, sim.player.id);
-      for (const ev of events) {
-        if (ev.type === "item_pickup") {
-          particles.emitEskySmashBurst(ev.x, ev.z);
-          const crate = belvoir.itemCrateMeshes.get(ev.padId);
-          const picker = sim.cars.find((c) => c.id === ev.carId);
-          if (crate && picker) {
-            const def = getCarById(
-              picker.isPlayer
-                ? playerCarId
-                : AI_CAR_MODELS[(sim.cars.indexOf(picker) - 1) % AI_CAR_MODELS.length]
+    if (!menuVisible && activeSession && (activeSession.phase === "countdown" || activeSession.phase === "racing")) {
+      updateScratchInputs();
+      activeSession.sendInput(playerInput, lookBackHeld);
+
+      const frameState = activeSession.stepRender(frameDt);
+      const { cars, localCar, hazards, itemPads, events, renderAlpha } = frameState;
+      const targetLaps = activeSession.mode === "explorer" ? 0 : activeSession.lobby.laps;
+
+      syncCarRigs(cars);
+
+      if (needsChaseCamReset) {
+        chaseCam.reset(localCar);
+        needsChaseCamReset = false;
+      }
+
+      // Emit tire sparks, dust & skidmarks at fixed 60 Hz cadence regardless of display refresh rate
+      fxAccum += frameDt;
+      let fxSteps = 0;
+      while (fxAccum >= FIXED_DT && fxSteps < 4) {
+        for (let i = 0; i < cars.length; i++) {
+          particles.emitForCar(cars[i]);
+          skidmarks.emitForCar(cars[i]);
+        }
+        fxAccum -= FIXED_DT;
+        fxSteps++;
+      }
+      if (fxSteps === 4 && fxAccum > FIXED_DT) fxAccum = 0;
+
+      // Process gameplay events (audio, HUD banners, Esky lid-flip spawns, FOV kick)
+      if (events.length > 0) {
+        audio.handleEvents(events, localCar.id);
+        hud?.handleEvents(events, localCar.id, targetLaps);
+
+        for (let i = 0; i < events.length; i++) {
+          const ev = events[i];
+          if (ev.type === "item_pickup") {
+            const pad = itemPads.find((p) => p.id === ev.padId);
+            const padY = pad ? pad.y : activeWorld.worldData.getHeightAt(ev.x, ev.z);
+            particles.emitEskySmashBurst(ev.x, ev.z, padY);
+
+            const picker = cars.find((c) => c.id === ev.carId);
+            const paintHex = picker
+              ? getCarColor(getCarById(picker.carId), picker.colorId).bodyHex
+              : "#C92A2A";
+
+            const animBox = createEskyCoolerMesh();
+            animBox.position.set(ev.x, padY + 0.42, ev.z);
+            animBox.rotation.set(
+              Math.sin(totalTimeSec * 2.6 + ev.z) * 0.18,
+              totalTimeSec * 2.0 + ev.x * 0.1,
+              0
             );
-            const paintHex = (def.colors.find((c) => c.id === def.defaultColorId) ?? def.colors[0]).bodyHex;
-            const pickup = new EskyPickup(scene, crate, ev.powerUpId, paintHex);
+            animBox.scale.setScalar(0.34);
+            scene.add(animBox);
+
+            const pickup = new EskyPickup(scene, animBox, ev.powerUpId, paintHex);
             activeEskyAnims.push({
               pickup,
+              box: animBox,
               carId: ev.carId,
               padId: ev.padId,
               ageSec: 0,
               durationSec: 0.9,
             });
             eskyAnimPadIds.add(ev.padId);
+            activeWorld.setPadAvailable(ev.padId, false);
+          } else if (ev.type === "thong_slap") {
+            const car = cars.find((c) => c.id === ev.carId);
+            if (car) particles.emitThongSlapBurst(car, false);
+          } else if (ev.type === "thong_hit") {
+            const car = cars.find((c) => c.id === ev.attackerId);
+            if (car) particles.emitThongSlapBurst(car, true);
+          } else if (
+            (ev.type === "boost_pad" || ev.type === "ramp_land_boost") &&
+            ev.carId === localCar.id
+          ) {
+            // Crisp FOV punch on zip pad / clean landing boost (ChaseCameraController eases back)
+            camera.fov = Math.min(78, camera.fov + 3.2);
+            camera.updateProjectionMatrix();
           }
-        } else if (ev.type === "thong_slap") {
-          const car = sim.cars.find((c) => c.id === ev.carId);
-          if (car) particles.emitThongSlapBurst(car, false);
-        } else if (ev.type === "thong_hit") {
-          const car = sim.cars.find((c) => c.id === ev.attackerId);
-          if (car) particles.emitThongSlapBurst(car, true);
         }
       }
-    }
 
-    audio.updateTelemetry(sim.player, pressed.w, frameDt);
-
-    // Optional QA visual preview mode (?demo=brake | reverse | thong | shield)
-    if (demoMode === "brake") {
-      for (const car of sim.cars) {
-        car.braking = true;
-        car.reversing = false;
-      }
-    } else if (demoMode === "reverse") {
-      for (const car of sim.cars) {
-        car.braking = false;
-        car.reversing = true;
-      }
-    } else if (demoMode === "thong" || demoMode === "thong_slam") {
-      sim.player.thongActiveSec = 3.5;
-      sim.player.thongSwingPos = demoMode === "thong_slam" ? 1.0 : 0.25;
-    } else if (demoMode === "shield") {
-      if (!sim.player.activeBuffs.some((b) => b.id === "poly_shield")) {
-        sim.player.activeBuffs.push({ id: "poly_shield", remainingSec: 4 });
-      }
-    } else if (demoMode === "fizz") {
-      sim.player.sodaPourAnimSec = 0.22;
-    }
-
-    let anyShieldActive = false;
-    for (const car of sim.cars) {
-      const entry = carRigs.get(car.id);
-      if (entry) {
-        entry.rig.shieldStyle = "startrek";
-        updateCarRigVisuals(entry.rig, car, frameDt, totalTimeSec, alpha);
-        const hasShield = car.activeBuffs.some((b) => b.id === "poly_shield");
-        if (hasShield) anyShieldActive = true;
-        entry.rig.root.traverse((o) => {
-          if (o instanceof THREE.Mesh && o !== entry.rig.blobShadow && o.parent !== entry.rig.starTrekShieldGroup) {
-            if (hasShield) o.layers.enable(SUNSCREEN_LAYER);
-            else o.layers.disable(SUNSCREEN_LAYER);
+      // Optional QA visual preview mode (?demo=brake | reverse | thong | shield | fizz)
+      if (demoMode) {
+        if (demoMode === "brake") {
+          for (let i = 0; i < cars.length; i++) {
+            cars[i].braking = true;
+            cars[i].reversing = false;
           }
-        });
+        } else if (demoMode === "reverse") {
+          for (let i = 0; i < cars.length; i++) {
+            cars[i].braking = false;
+            cars[i].reversing = true;
+          }
+        } else if (demoMode === "thong" || demoMode === "thong_slam") {
+          localCar.thongActiveSec = 3.5;
+          localCar.thongSwingPos = demoMode === "thong_slam" ? 1.0 : 0.25;
+        } else if (demoMode === "shield") {
+          if (!localCar.activeBuffs.some((b) => b.id === "poly_shield")) {
+            localCar.activeBuffs.push({ id: "poly_shield", remainingSec: 4 });
+          }
+        } else if (demoMode === "fizz") {
+          localCar.sodaPourAnimSec = 0.22;
+        }
       }
+
+      // Update chase camera FIRST so distance-to-shielded-car is exact for this frame!
+      chaseCam.update(camera, localCar, lookBackHeld, frameDt, renderAlpha);
+
+      // Update car rigs & cached sunscreen silhouette layer (ZERO per-frame traverse!)
+      for (let i = 0; i < cars.length; i++) {
+        const car = cars[i];
+        const entry = carRigs.get(car.id);
+        if (!entry) continue;
+        updateCarRigVisuals(entry.rig, car, frameDt, totalTimeSec, renderAlpha);
+
+        const hasShield = car.activeBuffs.some((b) => b.id === "poly_shield");
+        if (hasShield !== entry.rig.lastShieldLayerOn) {
+          entry.rig.lastShieldLayerOn = hasShield;
+          const meshes = entry.rig.shieldLayerMeshes;
+          for (let m = 0; m < meshes.length; m++) {
+            if (hasShield) meshes[m].layers.enable(SUNSCREEN_LAYER);
+            else meshes[m].layers.disable(SUNSCREEN_LAYER);
+          }
+        }
+        if (hasShield) {
+          anyShieldActive = true;
+          const dist = camera.position.distanceTo(entry.rig.root.position);
+          if (dist < nearestShieldDist) {
+            nearestShieldDist = dist;
+          }
+        }
+      }
+
+      // Step active Esky lid-flip & flying reward animations
+      for (let i = activeEskyAnims.length - 1; i >= 0; i--) {
+        const anim = activeEskyAnims[i];
+        anim.ageSec += frameDt;
+        const car = cars.find((c) => c.id === anim.carId);
+        if (car) {
+          const cx = car.prevX + (car.x - car.prevX) * renderAlpha;
+          const cy = car.prevY + (car.y - car.prevY) * renderAlpha;
+          const cz = car.prevZ + (car.z - car.prevZ) * renderAlpha;
+          targetVec.set(cx, cy + 0.35, cz);
+        } else {
+          targetVec.copy(anim.pickup.origin);
+        }
+        const progress = anim.ageSec / anim.durationSec;
+        anim.pickup.update(progress, targetVec);
+        if (progress >= 1) {
+          anim.pickup.dispose();
+          anim.box.removeFromParent();
+          eskyAnimPadIds.delete(anim.padId);
+          activeEskyAnims.splice(i, 1);
+        }
+      }
+
+      // Sync instanced Esky visibility with pad availability
+      for (let i = 0; i < itemPads.length; i++) {
+        const pad = itemPads[i];
+        activeWorld.setPadAvailable(pad.id, pad.available && !eskyAnimPadIds.has(pad.id));
+      }
+
+      hazardVisuals.sync(hazards, totalTimeSec, renderAlpha);
+
+      // Track last local car position for smooth post-race Podium orbit
+      const interpX = localCar.prevX + (localCar.x - localCar.prevX) * renderAlpha;
+      const interpY = localCar.prevY + (localCar.y - localCar.prevY) * renderAlpha;
+      const interpZ = localCar.prevZ + (localCar.z - localCar.prevZ) * renderAlpha;
+      podiumOrbitTarget.set(interpX, interpY, interpZ);
+      hasPodiumOrbitTarget = true;
+
+      // Texel-snapped directional shadow frustum tracking local car
+      const snapX = Math.round(interpX / SHADOW_TEXEL_SIZE) * SHADOW_TEXEL_SIZE;
+      const snapZ = Math.round(interpZ / SHADOW_TEXEL_SIZE) * SHADOW_TEXEL_SIZE;
+      keyLight.position.set(snapX + 20, 34, snapZ + 18);
+      keyLight.target.position.set(snapX, 0, snapZ);
+      keyLight.target.updateMatrixWorld();
+
+      // Update RC audio telemetry & unified HUD
+      audio.updateTelemetry(localCar, pressedKeys.w, frameDt, RC_PHYSICS_PARAMS.baseTopSpeed);
+      hud?.updateFromFrame(
+        cars,
+        localCar,
+        frameState.countdownStage,
+        targetLaps,
+        pressedKeys,
+        frameDt,
+        frameState.finishGraceRemainingSec,
+        hazards,
+        totalTimeSec
+      );
+    } else {
+      // Live 60 FPS sunlit flyover while Main Menu / Map Picker / Paddock / Podium is open
+      fxAccum = 0;
+      updateFlyoverCamera(totalTimeSec, frameDt);
+      audio.updateTelemetry(idleAudioCar, false, frameDt, RC_PHYSICS_PARAMS.baseTopSpeed);
+
+      // Keep shadow frustum anchored over flyover focal area
+      const snapX = Math.round(flyoverLookAt.x / SHADOW_TEXEL_SIZE) * SHADOW_TEXEL_SIZE;
+      const snapZ = Math.round(flyoverLookAt.z / SHADOW_TEXEL_SIZE) * SHADOW_TEXEL_SIZE;
+      keyLight.position.set(snapX + 24, 40, snapZ + 20);
+      keyLight.target.position.set(snapX, 0, snapZ);
+      keyLight.target.updateMatrixWorld();
     }
+
     particles.update(frameDt);
-    belvoir.builtMap.update(totalTimeSec);
-
-    // Step hinged Esky lid-flip & flying reward animations
-    for (let i = activeEskyAnims.length - 1; i >= 0; i--) {
-      const anim = activeEskyAnims[i];
-      anim.ageSec += frameDt;
-      const car = sim.cars.find((c) => c.id === anim.carId);
-      if (car) {
-        const cx = car.prevX + (car.x - car.prevX) * alpha;
-        const cy = car.prevY + (car.y - car.prevY) * alpha;
-        const cz = car.prevZ + (car.z - car.prevZ) * alpha;
-        targetVec.set(cx, cy + 0.35, cz);
-      } else {
-        targetVec.copy(anim.pickup.origin);
-      }
-      const progress = anim.ageSec / anim.durationSec;
-      anim.pickup.update(progress, targetVec);
-      if (progress >= 1) {
-        anim.pickup.dispose();
-        eskyAnimPadIds.delete(anim.padId);
-        activeEskyAnims.splice(i, 1);
-      }
-    }
-
-    for (const pad of sim.itemPads) {
-      const crate = belvoir.itemCrateMeshes.get(pad.id);
-      if (!crate) continue;
-      if (eskyAnimPadIds.has(pad.id)) continue; // Driven by active EskyPickup lid-flip animation
-      if (pad.available) {
-        if (!crate.visible) resetEsky(crate);
-        crate.rotation.y = totalTimeSec * 2.0 + pad.x * 0.1;
-        crate.rotation.x = Math.sin(totalTimeSec * 2.6 + pad.z) * 0.18;
-        crate.position.y = pad.y + 0.42 + Math.sin(totalTimeSec * 3.4 + pad.x) * 0.08;
-      } else {
-        crate.visible = false;
-      }
-    }
-
-    hazardVisuals.sync(sim.hazards, totalTimeSec, alpha);
-
-    const interpPlayerX = sim.player.prevX + (sim.player.x - sim.player.prevX) * alpha;
-    const interpPlayerZ = sim.player.prevZ + (sim.player.z - sim.player.prevZ) * alpha;
-    const snapX = Math.round(interpPlayerX / SHADOW_TEXEL_SIZE) * SHADOW_TEXEL_SIZE;
-    const snapZ = Math.round(interpPlayerZ / SHADOW_TEXEL_SIZE) * SHADOW_TEXEL_SIZE;
-    keyLight.position.set(snapX + 20, 34, snapZ + 18);
-    keyLight.target.position.set(snapX, 0, snapZ);
-    keyLight.target.updateMatrixWorld();
-
-    chaseCam.update(camera, sim.player, lookBackHeld, frameDt, alpha);
-    hud.update(pressed, frameDt, totalTimeSec);
+    activeWorld.update(totalTimeSec, frameDt);
 
     renderer.render(scene, camera);
     if (anyShieldActive) {
-      sunscreenGlow.draw(scene, camera, totalTimeSec);
+      sunscreenGlow.draw(scene, camera, totalTimeSec, nearestShieldDist);
     }
   }
 
-  if (searchParams.get("mode") !== "playground") {
-    hud.showBanner(
-      isWodongaCbd
-        ? "WODONGA CBD STREET CIRCUIT • HIGH ST → ELGIN → HOVELL"
-        : "BELVOIR PARK RC • STAY INSIDE THE WITCH'S HATS!",
-      "#F59E0B",
-      2.8
-    );
-  }
   requestAnimationFrame(frame);
 }
 

@@ -5,436 +5,76 @@ import {
   rollingSnag as createDetailedRollingSnag,
   snagBread as createDetailedSnagBread,
 } from "../../models/powerups";
-import type { DemoPowerUpId, SimCarState, SimHazard } from "../sim/types";
+import type { SimCarState, SimHazard } from "../sim/types";
 
 /**
- * Low-poly 3D hazard/projectile models:
- *  - Bunnings Snag (safety_cone): diagonally folded white bread, grilled snag,
- *    tomato sauce squiggle, and spilling caramelised onions on the track
- *  - Homing Magpie (homing_duck): single sleek low-flying Aussie magpie
- *  - Magpie Swarm (swooping_magpie): flock of 6 Aussie magpies that circle 1st place
- *    and dive-bomb together
- * Plus a single-draw-call InstancedMesh particle pool for drift sparks, dust,
- * SPF sunblock spray mist, and fizzy Solo-style lemonade splashes & rear jet bubbles.
+ * World visual managers for hazards, particles, and skidmarks:
+ *  - HazardVisualManager: cached-template low-poly 3D hazard/projectile models
+ *    (zero per-spawn BufferGeometry allocation & zero GPU buffer leaks!)
+ *  - ParticlePool: single-draw-call InstancedMesh particle pool with dirty-upload
+ *    skipping and full RC-scale + ground-elevation awareness
+ *  - SkidmarkPool: single-draw-call InstancedMesh ring buffer for drift tire marks
  */
 
-const breadWhiteMat = new THREE.MeshStandardMaterial({
-  color: "#FFFDF7",
-  roughness: 0.82,
-  flatShading: true,
-});
-const breadCrustMat = new THREE.MeshStandardMaterial({
-  color: "#D49B54",
-  roughness: 0.85,
-  flatShading: true,
-});
-const snagMat = new THREE.MeshStandardMaterial({
-  color: "#C8523B",
-  roughness: 0.46,
-  flatShading: true,
-});
-const snagCharMat = new THREE.MeshStandardMaterial({
-  color: "#7A2E1D",
-  roughness: 0.72,
-  flatShading: true,
-});
-const sauceRedMat = new THREE.MeshStandardMaterial({
-  color: "#EF233C",
-  roughness: 0.25,
-  flatShading: true,
-});
-const mustardMat = new THREE.MeshStandardMaterial({
-  color: "#FACC15",
-  roughness: 0.3,
-  flatShading: true,
-});
-const onionGoldMat = new THREE.MeshStandardMaterial({
-  color: "#D99B38",
-  roughness: 0.24,
-  flatShading: true,
-});
-const onionCaramelMat = new THREE.MeshStandardMaterial({
-  color: "#B46A22",
-  roughness: 0.22,
-  flatShading: true,
-});
-const onionDeepMat = new THREE.MeshStandardMaterial({
-  color: "#8D4B16",
-  roughness: 0.26,
-  flatShading: true,
-});
-const onionSlickMat = new THREE.MeshStandardMaterial({
-  color: "#C48A3B",
-  roughness: 0.16,
-  transparent: true,
-  opacity: 0.36,
-  depthWrite: false,
-});
-
-const stickBarkMat = new THREE.MeshStandardMaterial({
-  color: "#7C5032",
-  roughness: 0.86,
-  flatShading: true,
-});
-const stickPaleMat = new THREE.MeshStandardMaterial({
-  color: "#A97B50",
-  roughness: 0.82,
-  flatShading: true,
-});
-const gumLeafMat = new THREE.MeshStandardMaterial({
-  color: "#65A30D",
-  roughness: 0.65,
-  flatShading: true,
-});
-
-const creamMat = new THREE.MeshStandardMaterial({
-  color: "#F7F7F2",
-  roughness: 0.68,
-  flatShading: true,
-});
-const magpieBlackMat = new THREE.MeshStandardMaterial({
-  color: "#1E293B",
-  roughness: 0.68,
-  flatShading: true,
-});
 const reticleRedMat = new THREE.MeshBasicMaterial({
   color: "#EF4444",
   transparent: true,
   opacity: 0.72,
   side: THREE.DoubleSide,
 });
+reticleRedMat.userData.shared = true;
 
-/** Creates a curved, glistening caramelised onion strip (2–3 thin angled ribbon segments). */
-function createCaramelisedOnionStrip(length: number, mat: THREE.Material, curl = 0.42): THREE.Group {
-  const strip = new THREE.Group();
-  const segLen = length * 0.42;
-  const segA = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.045, 0.095), mat);
-  segA.position.set(-segLen * 0.72, 0, 0.04);
-  segA.rotation.y = curl;
-  segA.castShadow = true;
-
-  const segB = new THREE.Mesh(new THREE.BoxGeometry(segLen * 0.9, 0.048, 0.095), mat);
-  segB.position.set(0, 0.01, -0.02);
-  segB.castShadow = true;
-
-  const segC = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.045, 0.09), mat);
-  segC.position.set(segLen * 0.72, 0, 0.04);
-  segC.rotation.y = -curl;
-  segC.castShadow = true;
-
-  strip.add(segA, segB, segC);
-  return strip;
-}
-
-/**
- * Option 1's clean folded white bread + caramelised brown onion strips spilling out
- * (remains on the track as the persistent slip hazard after the sausage rolls away!).
- */
-function createBunningsBreadAndOnionsMesh(): THREE.Group {
-  const g = new THREE.Group();
-
-  // Subtle glossy sautéed-onion oil sheen beneath the spilled strips
-  const slickGeo = new THREE.CircleGeometry(1.42, 14);
-  slickGeo.rotateX(-Math.PI / 2);
-  const slick = new THREE.Mesh(slickGeo, onionSlickMat);
-  slick.position.y = 0.025;
-  g.add(slick);
-
-  // Upward-folded V-cradle white bread slice (`\/`) whose left/right halves flop FLAT (~0.35s)
-  // onto the asphalt right as the sausage rolls out!
-  const breadGroup = new THREE.Group();
-  breadGroup.name = "bread_group";
-  breadGroup.position.y = 0.04;
-  breadGroup.rotation.y = 0.36;
-
-  const length = 1.44;
-  const widthHalf = 0.78;
-  const cradleAngle = 0.68;
-  const onionMats = [onionGoldMat, onionCaramelMat, onionDeepMat];
-
-  for (const side of [-1, 1]) {
-    const hinge = new THREE.Group();
-    hinge.name = side === -1 ? "bread_left" : "bread_right";
-    hinge.position.set(0, 0.08, 0);
-    hinge.rotation.z = side * cradleAngle;
-
-    const slice = new THREE.Mesh(new THREE.BoxGeometry(widthHalf, 0.12, length), breadWhiteMat);
-    slice.position.x = side * (widthHalf * 0.5);
-    slice.castShadow = true;
-    slice.receiveShadow = true;
-    hinge.add(slice);
-
-    const outerCrust = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, length + 0.04), breadCrustMat);
-    outerCrust.position.x = side * (widthHalf + 0.02);
-    hinge.add(outerCrust);
-
-    for (const zEnd of [-length * 0.5, length * 0.5]) {
-      const endCrust = new THREE.Mesh(new THREE.BoxGeometry(widthHalf + 0.06, 0.14, 0.09), breadCrustMat);
-      endCrust.position.set(side * (widthHalf * 0.5), 0, zEnd);
-      hinge.add(endCrust);
-    }
-
-    // Caramelised onion strips resting on each bread wing so they naturally flop flat with the slice!
-    const wingStrips: Array<[number, number, number, number]> = [
-      [side * 0.44, 0.24, side * 0.35, 0],
-      [side * 0.48, -0.22, -side * 0.45, 1],
-      [side * 0.62, 0.02, side * 1.15, 2],
-    ];
-    for (const [wx, wz, wry, mIdx] of wingStrips) {
-      const s = createCaramelisedOnionStrip(0.64, onionMats[mIdx], 0.5);
-      s.position.set(wx, 0.09, wz);
-      s.rotation.y = wry;
-      hinge.add(s);
-    }
-
-    breadGroup.add(hinge);
-  }
-
-  // Faint tomato sauce & mustard smears left down the center of the bread where the snag rolled out
-  for (const [x, z, r, isMustard] of [
-    [-0.08, -0.34, 0.35, false],
-    [0.08, 0.04, -0.35, true],
-    [-0.06, 0.36, 0.4, false],
-  ] as Array<[number, number, number, boolean]>) {
-    const smear = new THREE.Mesh(
-      new THREE.BoxGeometry(0.09, 0.03, 0.36),
-      isMustard ? mustardMat : sauceRedMat
-    );
-    smear.position.set(x, 0.145, z);
-    smear.rotation.y = r;
-    breadGroup.add(smear);
-  }
-
-  // Lush pile of caramelised golden-brown onion strips nestled down the center of the bread!
-  const insideStrips: Array<[number, number, number, number, number, number]> = [
-    [-0.08, 0.17, -0.52, 0.35, 0.06, 0.72],
-    [0.12, 0.19, -0.34, -0.65, -0.06, 0.76],
-    [-0.14, 0.2, -0.14, 0.92, 0.08, 0.78],
-    [0.06, 0.21, 0.04, -0.35, -0.05, 0.8],
-    [-0.1, 0.2, 0.22, 0.55, 0.06, 0.76],
-    [0.14, 0.19, 0.4, -0.78, -0.06, 0.74],
-    [-0.04, 0.17, 0.56, 0.25, 0.04, 0.68],
-    [0.02, 0.23, -0.06, 1.38, 0.04, 0.74],
-    [-0.05, 0.22, 0.16, -1.18, -0.05, 0.72],
-  ];
-  insideStrips.forEach(([x, y, z, ry, rz, len], idx) => {
-    const strip = createCaramelisedOnionStrip(len, onionMats[idx % onionMats.length], 0.52);
-    strip.position.set(x, y, z);
-    strip.rotation.set(0.05, ry, rz);
-    breadGroup.add(strip);
-  });
-
-  g.add(breadGroup);
-
-  // Caramelised brown onion strips spilled out across the asphalt around the sides of the bread!
-  const spilledStrips: Array<[number, number, number, number, number]> = [
-    [0.78, 0.46, 0.45, 0.68, 0],
-    [0.98, -0.08, 1.38, 0.64, 1],
-    [0.64, -0.68, -0.62, 0.72, 2],
-    [0.86, 0.18, 2.25, 0.58, 0],
-    [-0.78, 0.52, 2.05, 0.66, 1],
-    [-0.96, -0.14, 0.88, 0.7, 0],
-    [-0.58, -0.74, -1.05, 0.62, 2],
-    [0.16, 0.94, 0.22, 0.65, 1],
-    [-0.28, 0.88, 1.65, 0.6, 0],
-    [0.32, 0.68, -0.85, 0.56, 2],
-  ];
-  for (const [x, z, rot, len, matIdx] of spilledStrips) {
-    const strip = createCaramelisedOnionStrip(len, onionMats[matIdx], 0.52);
-    strip.position.set(x, 0.055, z);
-    strip.rotation.y = rot;
-    g.add(strip);
-  }
-
-  return g;
-}
-
-/**
- * Option 1's clean warm terracotta grilled BBQ sausage with tomato sauce & mustard zigzag.
- * Aligned along local X inside "roll_body" so rotating X rolls it smoothly across the road!
- */
-function createRollingSausageMesh(): THREE.Group {
-  const g = new THREE.Group();
-  const rollBody = new THREE.Group();
-  rollBody.name = "roll_body";
-
-  // Plump smooth CapsuleGeometry aligned along local X (perpendicular to -Z roll travel)
-  const capGeo = new THREE.CapsuleGeometry(0.24, 1.38, 5, 10);
-  capGeo.rotateZ(Math.PI / 2);
-  const body = new THREE.Mesh(capGeo, snagMat);
-  body.castShadow = true;
-  rollBody.add(body);
-
-  // Crisp grill char marks along the sausage
-  for (const xOff of [-0.46, 0, 0.46]) {
-    const mark = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.03, 0.3), snagCharMat);
-    mark.position.set(xOff, 0.23, 0);
-    mark.rotation.y = 0.35;
-    rollBody.add(mark);
-  }
-
-  // Sleek red tomato sauce zigzag hugging the sausage
-  const pts = [-0.54, -0.27, 0, 0.27, 0.54];
-  pts.forEach((x, idx) => {
-    const seg = new THREE.Mesh(new THREE.BoxGeometry(0.31, 0.042, 0.065), sauceRedMat);
-    seg.position.set(x, 0.25, idx % 2 === 0 ? -0.045 : 0.045);
-    seg.rotation.y = idx % 2 === 0 ? 0.42 : -0.42;
-    rollBody.add(seg);
-  });
-
-  // Golden mustard zigzag hugging alongside the tomato sauce
-  const mPts = [-0.4, -0.13, 0.13, 0.4];
-  mPts.forEach((x, idx) => {
-    const seg = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.038, 0.055), mustardMat);
-    seg.position.set(x, 0.252, idx % 2 === 0 ? 0.06 : -0.06);
-    seg.rotation.y = idx % 2 === 0 ? -0.4 : 0.4;
-    rollBody.add(seg);
-  });
-
-  g.add(rollBody);
-  return g;
-}
-
-/** Single low-poly Aussie black-and-white magpie unit (faces -Z). */
-function createMagpieBirdMesh(scale = 1.0): THREE.Group {
-  const bird = new THREE.Group();
-
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.42, 1.18), magpieBlackMat);
-  body.castShadow = true;
-  bird.add(body);
-
-  // Iconic white back/neck patch & tail band
-  const whiteBack = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.14, 0.64), creamMat);
-  whiteBack.position.set(0, 0.24, 0.08);
-  bird.add(whiteBack);
-
-  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 0.48), creamMat);
-  tail.position.set(0, 0.06, 0.72);
-  bird.add(tail);
-
-  const tailTip = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.09, 0.22), magpieBlackMat);
-  tailTip.position.set(0, 0.06, 0.96);
-  bird.add(tailTip);
-
-  // Sharp pale grey-white beak
-  const beak = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.48, 5), creamMat);
-  beak.rotation.x = -Math.PI / 2;
-  beak.position.set(0, 0.02, -0.78);
-  bird.add(beak);
-
-  // Flapping black-and-white wings
-  const leftWing = new THREE.Group();
-  leftWing.name = "wing_l";
-  leftWing.position.set(-0.28, 0.08, 0);
-  const lwMesh = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.1, 0.64), magpieBlackMat);
-  lwMesh.position.set(-0.61, 0, 0);
-  const lwStripe = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.12, 0.42), creamMat);
-  lwStripe.position.set(-0.42, 0.02, 0);
-  leftWing.add(lwMesh, lwStripe);
-  bird.add(leftWing);
-
-  const rightWing = new THREE.Group();
-  rightWing.name = "wing_r";
-  rightWing.position.set(0.28, 0.08, 0);
-  const rwMesh = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.1, 0.64), magpieBlackMat);
-  rwMesh.position.set(0.61, 0, 0);
-  const rwStripe = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.12, 0.42), creamMat);
-  rwStripe.position.set(0.42, 0.02, 0);
-  rightWing.add(rwMesh, rwStripe);
-  bird.add(rightWing);
-
-  bird.scale.setScalar(scale);
-  return bird;
-}
-
-/** Wispy, twiggy spinning low-poly Aussie Gum Stick (forked slender branch + eucalyptus leaves). */
-function createGumStickMesh(): THREE.Group {
-  const g = new THREE.Group();
-  const spinGroup = new THREE.Group();
-  spinGroup.name = "gum_stick_spin";
-
-  // Slender crooked main twig (3 tapering segments so it reads as a wispy gum twig!)
-  const baseGeo = new THREE.CylinderGeometry(0.055, 0.075, 1.05, 5);
-  baseGeo.rotateZ(Math.PI / 2);
-  const baseSeg = new THREE.Mesh(baseGeo, stickBarkMat);
-  baseSeg.position.set(-0.42, 0, 0);
-  baseSeg.castShadow = true;
-  spinGroup.add(baseSeg);
-
-  const midGeo = new THREE.CylinderGeometry(0.042, 0.056, 0.92, 5);
-  midGeo.rotateZ(Math.PI / 2);
-  const midSeg = new THREE.Mesh(midGeo, stickPaleMat);
-  midSeg.position.set(0.45, 0.04, 0.14);
-  midSeg.rotation.set(0, -0.32, 0.08);
-  midSeg.castShadow = true;
-  spinGroup.add(midSeg);
-
-  const tipGeo = new THREE.CylinderGeometry(0.022, 0.042, 0.62, 5);
-  tipGeo.rotateZ(Math.PI / 2);
-  const tipSeg = new THREE.Mesh(tipGeo, stickBarkMat);
-  tipSeg.position.set(1.12, 0.08, 0.12);
-  tipSeg.rotation.set(0, 0.36, -0.06);
-  spinGroup.add(tipSeg);
-
-  // Two delicate forked side sprigs
-  const sprigAGeo = new THREE.CylinderGeometry(0.02, 0.036, 0.62, 5);
-  sprigAGeo.rotateZ(Math.PI / 2);
-  const sprigA = new THREE.Mesh(sprigAGeo, stickBarkMat);
-  sprigA.position.set(-0.22, 0.06, -0.25);
-  sprigA.rotation.set(0, 0.78, 0.12);
-  sprigA.castShadow = true;
-  spinGroup.add(sprigA);
-
-  const sprigBGeo = new THREE.CylinderGeometry(0.018, 0.03, 0.48, 5);
-  sprigBGeo.rotateZ(Math.PI / 2);
-  const sprigB = new THREE.Mesh(sprigBGeo, stickPaleMat);
-  sprigB.position.set(0.56, 0.05, 0.38);
-  sprigB.rotation.set(0, -0.95, 0.08);
-  spinGroup.add(sprigB);
-
-  // Slender pointed Aussie eucalyptus leaves on the twig tips
-  for (const [lx, ly, lz, lry] of [
-    [-0.44, 0.11, -0.46, 0.55],
-    [-0.32, 0.12, -0.52, -0.35],
-    [0.72, 0.09, 0.55, -0.8],
-    [1.36, 0.1, 0.04, 0.25],
-  ] as Array<[number, number, number, number]>) {
-    const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.035, 0.11), gumLeafMat);
-    leaf.position.set(lx, ly, lz);
-    leaf.rotation.y = lry;
-    spinGroup.add(leaf);
-  }
-
-  g.add(spinGroup);
-  return g;
-}
+const reticleRingGeo = new THREE.RingGeometry(1.55, 2.2, 18);
+reticleRingGeo.userData.shared = true;
 
 const SWARM_BIRD_COUNT = 1;
 
-function createMagpieSwarmMesh(): THREE.Group {
-  const g = new THREE.Group();
+// Lazy-cached shared hazard geometry templates (cloned via .clone(true) to share GPU buffers!)
+let cachedRollingSnagTemplate: THREE.Group | null = null;
+let cachedSnagBreadTemplate: THREE.Group | null = null;
+let cachedGumStickTemplate: THREE.Group | null = null;
+let cachedMagpieTemplate: THREE.Group | null = null;
 
-  const flock = new THREE.Group();
-  flock.name = "swarm_flock";
-  // Single iconic Swooping Magpie (keeps the overhead circling delay + dive-bomb!)
-  const bird = createMagpieBirdMesh(1.25);
-  bird.name = "swarm_bird_0";
-  flock.add(bird);
-  g.add(flock);
+function getRollingSnagTemplate(): THREE.Group {
+  if (!cachedRollingSnagTemplate) cachedRollingSnagTemplate = createDetailedRollingSnag();
+  return cachedRollingSnagTemplate;
+}
 
-  // Target lock ring dropped onto the ground beneath the magpie
-  const ring = new THREE.Mesh(new THREE.RingGeometry(1.55, 2.2, 18), reticleRedMat);
-  ring.name = "target_ring";
-  ring.rotation.x = -Math.PI / 2;
-  ring.position.y = -4.6;
-  g.add(ring);
+function getSnagBreadTemplate(): THREE.Group {
+  if (!cachedSnagBreadTemplate) cachedSnagBreadTemplate = createDetailedSnagBread();
+  return cachedSnagBreadTemplate;
+}
 
-  return g;
+function getGumStickTemplate(): THREE.Group {
+  if (!cachedGumStickTemplate) cachedGumStickTemplate = createDetailedGumStick();
+  return cachedGumStickTemplate;
+}
+
+function getMagpieTemplate(): THREE.Group {
+  if (!cachedMagpieTemplate) cachedMagpieTemplate = createDetailedMagpie(0.72);
+  return cachedMagpieTemplate;
+}
+
+interface SwarmBirdRefs {
+  bird: THREE.Object3D;
+  wingL: THREE.Object3D | null;
+  wingR: THREE.Object3D | null;
+}
+
+interface HazardChildRefs {
+  rollBody?: THREE.Object3D | null;
+  breadLeft?: THREE.Object3D | null;
+  breadRight?: THREE.Object3D | null;
+  gumStickSpin?: THREE.Object3D | null;
+  flock?: THREE.Object3D | null;
+  targetRing?: THREE.Object3D | null;
+  birds?: SwarmBirdRefs[];
 }
 
 export class HazardVisualManager {
   readonly group = new THREE.Group();
   private meshes = new Map<string, THREE.Group>();
+  private readonly activeIds = new Set<string>();
   private readonly scale: number;
 
   constructor(scale = 1.0) {
@@ -442,10 +82,10 @@ export class HazardVisualManager {
   }
 
   sync(hazards: SimHazard[], timeSec: number, alpha = 1): void {
-    const activeIds = new Set<string>();
+    this.activeIds.clear();
 
     for (const h of hazards) {
-      activeIds.add(h.id);
+      this.activeIds.add(h.id);
       let mesh = this.meshes.get(h.id);
       if (!mesh) {
         mesh = this.buildMeshFor(h);
@@ -465,8 +105,10 @@ export class HazardVisualManager {
       mesh.position.set(px, py, pz);
       mesh.rotation.y = rYaw;
 
+      const refs = mesh.userData.refs as HazardChildRefs | undefined;
+
       if (h.powerUpId === "safety_cone" && h.variant === "rolling_sausage") {
-        const rollBody = mesh.getObjectByName("roll_body");
+        const rollBody = refs?.rollBody;
         if (rollBody) {
           const prevRoll = h.prevRollAngle ?? h.rollAngle ?? 0;
           const rRoll = prevRoll + ((h.rollAngle ?? 0) - prevRoll) * alpha;
@@ -489,8 +131,8 @@ export class HazardVisualManager {
           const post = age - flopDur;
           foldAngle = post < 0.35 ? Math.abs(Math.sin(post * 18)) * 0.07 * Math.exp(-post * 8) : 0;
         }
-        const leftWing = mesh.getObjectByName("bread_left");
-        const rightWing = mesh.getObjectByName("bread_right");
+        const leftWing = refs?.breadLeft;
+        const rightWing = refs?.breadRight;
         if (leftWing) {
           leftWing.rotation.z = -foldAngle;
           leftWing.position.y = 0.04 + (foldAngle / 0.68) * 0.04;
@@ -500,8 +142,8 @@ export class HazardVisualManager {
           rightWing.position.y = 0.04 + (foldAngle / 0.68) * 0.04;
         }
       } else if (h.powerUpId === "homing_duck") {
-        // Spinning thrown Gum Stick — shrinks cleanly right at the end of its 10m range
-        const spin = mesh.getObjectByName("gum_stick_spin");
+        // Spinning thrown Gum Stick — shrinks cleanly right at the end of its range
+        const spin = refs?.gumStickSpin;
         if (spin) {
           spin.rotation.y = timeSec * 20;
           spin.rotation.x = Math.sin(timeSec * 14) * 0.28;
@@ -512,16 +154,13 @@ export class HazardVisualManager {
         const fadeScale = remain < 3.0 ? Math.max(0.08, remain / 3.0) : 1.0;
         mesh.scale.setScalar(this.scale * fadeScale);
       } else if (h.powerUpId === "swooping_magpie") {
-        // Animate the 6-bird Magpie Swarm based on travel -> lock (circle) -> swoop (dive-bomb!)
-        const flock = mesh.getObjectByName("swarm_flock");
-        if (flock) {
-          for (let i = 0; i < SWARM_BIRD_COUNT; i++) {
-            const bird = flock.getObjectByName(`swarm_bird_${i}`);
-            if (!bird) continue;
+        const birds = refs?.birds;
+        if (birds) {
+          for (let i = 0; i < birds.length; i++) {
+            const { bird, wingL, wingR } = birds[i];
             const phaseOff = i * 1.15;
 
             if (h.phase === "travel") {
-              // Tight dynamic V-formation flying high toward 1st place
               const rank = Math.ceil(i / 2);
               const side = i === 0 ? 0 : i % 2 === 1 ? -1 : 1;
               bird.position.set(
@@ -531,7 +170,6 @@ export class HazardVisualManager {
               );
               bird.rotation.set(-0.12, 0, Math.sin(timeSec * 5 + phaseOff) * 0.14);
             } else if (h.phase === "lock") {
-              // Swirling angry ring circling right above 1st place!
               const orbitAngle = timeSec * 5.6 + (i / SWARM_BIRD_COUNT) * Math.PI * 2;
               const radius = 2.35 + Math.sin(timeSec * 7 + phaseOff) * 0.28;
               bird.position.set(
@@ -539,10 +177,8 @@ export class HazardVisualManager {
                 Math.sin(timeSec * 9 + phaseOff) * 0.45,
                 Math.sin(orbitAngle) * radius
               );
-              // Face tangent to the orbit ring and bank inward
               bird.rotation.set(-0.22, -orbitAngle, 0.35);
             } else {
-              // Tightening nose-down dive-bomb onto the leader together!
               const diveAngle = timeSec * 9.5 + (i / SWARM_BIRD_COUNT) * Math.PI * 2;
               const shrinkRadius = Math.max(0.45, (h.y / 5.0) * 1.85);
               bird.position.set(
@@ -555,14 +191,12 @@ export class HazardVisualManager {
 
             const flapSpeed = h.phase === "swoop" ? 30 : 22;
             const flap = Math.sin(timeSec * flapSpeed + phaseOff) * 0.58;
-            const wl = bird.getObjectByName("wing_l");
-            const wr = bird.getObjectByName("wing_r");
-            if (wl) wl.rotation.z = flap;
-            if (wr) wr.rotation.z = -flap;
+            if (wingL) wingL.rotation.z = flap;
+            if (wingR) wingR.rotation.z = -flap;
           }
         }
 
-        const ring = mesh.getObjectByName("target_ring");
+        const ring = refs?.targetRing;
         if (ring) {
           ring.position.y = -h.y + 0.09;
           const pulse = (h.phase === "swoop" ? 0.78 : 1.05) + Math.sin(timeSec * 20) * 0.16;
@@ -572,40 +206,82 @@ export class HazardVisualManager {
     }
 
     for (const [id, mesh] of this.meshes.entries()) {
-      if (!activeIds.has(id)) {
+      if (!this.activeIds.has(id)) {
         this.group.remove(mesh);
         this.meshes.delete(id);
       }
     }
   }
 
+  dispose(): void {
+    for (const mesh of this.meshes.values()) {
+      this.group.remove(mesh);
+    }
+    this.meshes.clear();
+    this.activeIds.clear();
+    this.group.removeFromParent();
+  }
+
   private buildMeshFor(h: SimHazard): THREE.Group {
     switch (h.powerUpId) {
-      case "safety_cone":
-        return h.variant === "rolling_sausage"
-          ? createDetailedRollingSnag()
-          : createDetailedSnagBread();
-      case "homing_duck":
-        return createDetailedGumStick();
+      case "safety_cone": {
+        if (h.variant === "rolling_sausage") {
+          const mesh = getRollingSnagTemplate().clone(true);
+          mesh.userData.refs = {
+            rollBody: mesh.getObjectByName("roll_body") ?? null,
+          } satisfies HazardChildRefs;
+          return mesh;
+        }
+        const mesh = getSnagBreadTemplate().clone(true);
+        mesh.userData.refs = {
+          breadLeft: mesh.getObjectByName("bread_left") ?? null,
+          breadRight: mesh.getObjectByName("bread_right") ?? null,
+        } satisfies HazardChildRefs;
+        return mesh;
+      }
+      case "homing_duck": {
+        const mesh = getGumStickTemplate().clone(true);
+        mesh.userData.refs = {
+          gumStickSpin: mesh.getObjectByName("gum_stick_spin") ?? null,
+        } satisfies HazardChildRefs;
+        return mesh;
+      }
       case "swooping_magpie": {
         const root = new THREE.Group();
         const flock = new THREE.Group();
         flock.name = "swarm_flock";
+        const birds: SwarmBirdRefs[] = [];
         for (let i = 0; i < SWARM_BIRD_COUNT; i++) {
-          const bird = createDetailedMagpie(0.72);
+          const bird = getMagpieTemplate().clone(true);
           bird.name = `swarm_bird_${i}`;
           flock.add(bird);
+          birds.push({
+            bird,
+            wingL: bird.getObjectByName("wing_l") ?? null,
+            wingR: bird.getObjectByName("wing_r") ?? null,
+          });
         }
         root.add(flock);
-        const ring = new THREE.Mesh(new THREE.RingGeometry(1.55, 2.2, 18), reticleRedMat);
+        const ring = new THREE.Mesh(reticleRingGeo, reticleRedMat);
         ring.name = "target_ring";
         ring.rotation.x = -Math.PI / 2;
         ring.position.y = -4.6;
         root.add(ring);
+        root.userData.refs = {
+          flock,
+          targetRing: ring,
+          birds,
+        } satisfies HazardChildRefs;
         return root;
       }
-      default:
-        return createDetailedSnagBread();
+      default: {
+        const mesh = getSnagBreadTemplate().clone(true);
+        mesh.userData.refs = {
+          breadLeft: mesh.getObjectByName("bread_left") ?? null,
+          breadRight: mesh.getObjectByName("bread_right") ?? null,
+        } satisfies HazardChildRefs;
+        return mesh;
+      }
     }
   }
 }
@@ -618,6 +294,7 @@ interface Particle {
   vx: number;
   vy: number;
   vz: number;
+  floorY: number;
   age: number;
   life: number;
   size: number;
@@ -630,6 +307,7 @@ export class ParticlePool {
   readonly mesh: THREE.InstancedMesh;
   private particles: Particle[] = [];
   private cursor = 0;
+  private activeCount = 0;
   private dummy = new THREE.Object3D();
   private readonly scale: number;
 
@@ -639,7 +317,12 @@ export class ParticlePool {
     const mat = new THREE.MeshBasicMaterial({ color: "#FFFFFF" });
     this.mesh = new THREE.InstancedMesh(geo, mat, MAX_PARTICLES);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.frustumCulled = false;
 
+    const white = new THREE.Color("#FFFFFF");
+    this.dummy.position.set(0, -100, 0);
+    this.dummy.scale.setScalar(0.001);
+    this.dummy.updateMatrix();
     for (let i = 0; i < MAX_PARTICLES; i++) {
       this.particles.push({
         active: false,
@@ -649,17 +332,17 @@ export class ParticlePool {
         vx: 0,
         vy: 0,
         vz: 0,
+        floorY: 0.08,
         age: 0,
         life: 0.5,
         size: 0.01,
         color: new THREE.Color("#FFFFFF"),
       });
-      this.dummy.position.set(0, -100, 0);
-      this.dummy.scale.setScalar(0.001);
-      this.dummy.updateMatrix();
       this.mesh.setMatrixAt(i, this.dummy.matrix);
-      this.mesh.setColorAt(i, new THREE.Color("#FFFFFF"));
+      this.mesh.setColorAt(i, white);
     }
+    this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
   }
 
   spawn(
@@ -675,6 +358,7 @@ export class ParticlePool {
   ): void {
     const p = this.particles[this.cursor];
     this.cursor = (this.cursor + 1) % MAX_PARTICLES;
+    if (!p.active) this.activeCount++;
     p.active = true;
     p.x = x;
     p.y = y;
@@ -682,6 +366,7 @@ export class ParticlePool {
     p.vx = vx;
     p.vy = vy;
     p.vz = vz;
+    p.floorY = Math.min(0.08, y - 0.5);
     p.age = 0;
     p.life = life;
     p.size = size;
@@ -795,22 +480,23 @@ export class ParticlePool {
     }
 
     // 4. Boost stream: Solo-style fizzy lemonade & white foam bubbles for Fizz Turbo,
-    //    or crisp orange sparks for drift mini-turbo
+    //    or crisp orange sparks for drift mini-turbo (RC-scaled!)
     if (car.boostSec > 0) {
-      const ex = car.x - fx * 2.15;
-      const ez = car.z - fz * 2.15;
+      const ex = car.x - fx * 2.15 * s;
+      const ez = car.z - fz * 2.15 * s;
+      const velScale = Math.max(0.45, s);
       if (car.boostSource === "lipo_turbo") {
         for (let i = 0; i < 3; i++) {
           const fizzHex =
             i === 0 ? "#FEF08A" : i === 1 ? "#FFFFFF" : "#FDE047";
-          const spread = (Math.random() - 0.5) * 0.75;
+          const spread = (Math.random() - 0.5) * 0.75 * s;
           this.spawn(
             ex + rx * spread,
-            car.y + 0.48 + (Math.random() - 0.5) * 0.26,
+            car.y + (0.48 + (Math.random() - 0.5) * 0.26) * s,
             ez + rz * spread,
-            -fx * (11 + Math.random() * 5) + (Math.random() - 0.5) * 2.6,
-            1.2 + Math.random() * 1.8,
-            -fz * (11 + Math.random() * 5) + (Math.random() - 0.5) * 2.6,
+            -fx * (11 + Math.random() * 5) * velScale + (Math.random() - 0.5) * 2.6 * velScale,
+            (1.2 + Math.random() * 1.8) * velScale,
+            -fz * (11 + Math.random() * 5) * velScale + (Math.random() - 0.5) * 2.6 * velScale,
             0.28 + Math.random() * 0.14,
             0.95 + Math.random() * 0.35,
             fizzHex
@@ -818,12 +504,12 @@ export class ParticlePool {
         }
       } else {
         this.spawn(
-          ex + (Math.random() - 0.5) * 0.55,
-          car.y + 0.45,
-          ez + (Math.random() - 0.5) * 0.55,
-          -fx * 7.5 + (Math.random() - 0.5) * 2,
-          0.6 + Math.random() * 1.0,
-          -fz * 7.5 + (Math.random() - 0.5) * 2,
+          ex + (Math.random() - 0.5) * 0.55 * s,
+          car.y + 0.45 * s,
+          ez + (Math.random() - 0.5) * 0.55 * s,
+          -fx * 7.5 * velScale + (Math.random() - 0.5) * 2 * velScale,
+          (0.6 + Math.random() * 1.0) * velScale,
+          -fz * 7.5 * velScale + (Math.random() - 0.5) * 2 * velScale,
           0.2,
           0.9,
           "#FF5A26"
@@ -831,22 +517,31 @@ export class ParticlePool {
       }
     }
 
-    // 5. Surface dust puffs on Dirt / Grass / Sand when moving
-    if (car.speed > 5 && car.y < 0.2 && car.roadGrip < 0.85 && Math.random() < 0.55) {
+    // 5. Surface dust puffs on Dirt / Grass / Sand when grounded & moving (ground-elevation aware!)
+    const carElev = car as SimCarState & { groundY?: number; airborne?: boolean };
+    const isGrounded =
+      carElev.airborne !== undefined
+        ? !carElev.airborne
+        : carElev.groundY !== undefined
+        ? car.y - carElev.groundY < 0.25 * s + 0.08
+        : Math.abs(car.vy) < 0.8;
+    const minDustSpeed = 5 * Math.max(0.45, s);
+    if (car.speed > minDustSpeed && isGrounded && car.roadGrip < 0.85 && Math.random() < 0.55) {
       const dustHex =
         car.surface === "sand_playground"
           ? "#E5D3B0"
           : car.surface === "grass"
           ? "#8CB354"
           : "#C8B393";
-      const side = Math.random() < 0.5 ? -0.85 : 0.85;
+      const side = (Math.random() < 0.5 ? -0.85 : 0.85) * s;
+      const velScale = Math.max(0.45, s);
       this.spawn(
-        car.x - fx * 1.3 + rx * side,
-        0.2,
-        car.z - fz * 1.3 + rz * side,
-        (Math.random() - 0.5) * 2.2,
-        1.1 + Math.random() * 1.2,
-        (Math.random() - 0.5) * 2.2,
+        car.x - fx * 1.3 * s + rx * side,
+        car.y + 0.18 * s,
+        car.z - fz * 1.3 * s + rz * side,
+        (Math.random() - 0.5) * 2.2 * velScale,
+        (1.1 + Math.random() * 1.2) * velScale,
+        (Math.random() - 0.5) * 2.2 * velScale,
         0.42,
         1.1,
         dustHex
@@ -855,17 +550,19 @@ export class ParticlePool {
   }
 
   /** Emits a frosty blue/white Esky ice-cube smash burst when grabbing a pickup! */
-  emitEskySmashBurst(x: number, z: number): void {
+  emitEskySmashBurst(x: number, z: number, y = 0): void {
+    const s = this.scale;
+    const burstScale = Math.max(0.45, s);
     for (let i = 0; i < 14; i++) {
       const angle = (i / 14) * Math.PI * 2 + Math.random() * 0.25;
-      const spd = 4.2 + Math.random() * 4.5;
+      const spd = (4.2 + Math.random() * 4.5) * burstScale;
       const hex = i % 3 === 0 ? "#7DD3FC" : i % 3 === 1 ? "#FFFFFF" : "#1D63B8";
       this.spawn(
-        x + Math.cos(angle) * 0.35,
-        0.95 + Math.random() * 0.4,
-        z + Math.sin(angle) * 0.35,
+        x + Math.cos(angle) * 0.35 * s,
+        y + (0.95 + Math.random() * 0.4) * burstScale,
+        z + Math.sin(angle) * 0.35 * s,
         Math.cos(angle) * spd,
-        3.2 + Math.random() * 2.8,
+        (3.2 + Math.random() * 2.8) * burstScale,
         Math.sin(angle) * spd,
         0.38 + Math.random() * 0.14,
         1.15,
@@ -876,21 +573,23 @@ export class ParticlePool {
 
   /** Emits a shockwave burst of blue/yellow/white sparks when the Aussie Thong slaps down. */
   emitThongSlapBurst(car: SimCarState, bigHit = false): void {
+    const s = this.scale;
+    const velScale = Math.max(0.4, s);
     const fx = -Math.sin(car.yaw);
     const fz = -Math.cos(car.yaw);
-    const cx = car.x + fx * 3.8;
-    const cz = car.z + fz * 3.8;
+    const cx = car.x + fx * 3.8 * s;
+    const cz = car.z + fz * 3.8 * s;
     const count = bigHit ? 16 : 9;
     for (let i = 0; i < count; i++) {
       const angle = (i / count) * Math.PI * 2 + Math.random() * 0.3;
-      const spd = (bigHit ? 7.5 : 4.8) + Math.random() * 3.5;
+      const spd = ((bigHit ? 7.5 : 4.8) + Math.random() * 3.5) * velScale;
       const hex = i % 3 === 0 ? "#0EA5E9" : i % 3 === 1 ? "#FACC15" : "#FFFFFF";
       this.spawn(
-        cx + Math.cos(angle) * 0.4,
-        car.y + 0.35,
-        cz + Math.sin(angle) * 0.4,
+        cx + Math.cos(angle) * 0.4 * s,
+        car.y + 0.35 * s,
+        cz + Math.sin(angle) * 0.4 * s,
         Math.cos(angle) * spd + car.vx * 0.35,
-        (bigHit ? 4.2 : 2.4) + Math.random() * 2.2,
+        ((bigHit ? 4.2 : 2.4) + Math.random() * 2.2) * velScale,
         Math.sin(angle) * spd + car.vz * 0.35,
         bigHit ? 0.42 : 0.28,
         bigHit ? 1.35 : 0.95,
@@ -900,12 +599,19 @@ export class ParticlePool {
   }
 
   update(dt: number): void {
+    if (this.activeCount === 0) return;
+
+    const gravity = 4.5 * Math.max(0.45, this.scale);
+    let dirty = false;
+
     for (let i = 0; i < MAX_PARTICLES; i++) {
       const p = this.particles[i];
       if (!p.active) continue;
+      dirty = true;
       p.age += dt;
       if (p.age >= p.life) {
         p.active = false;
+        this.activeCount = Math.max(0, this.activeCount - 1);
         this.dummy.position.set(0, -100, 0);
         this.dummy.scale.setScalar(0.001);
         this.dummy.updateMatrix();
@@ -915,10 +621,10 @@ export class ParticlePool {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.z += p.vz * dt;
-      p.vy -= 4.5 * dt;
+      p.vy -= gravity * dt;
 
       const t = 1 - p.age / p.life;
-      this.dummy.position.set(p.x, Math.max(0.08, p.y), p.z);
+      this.dummy.position.set(p.x, Math.max(p.floorY, p.y), p.z);
       this.dummy.rotation.set(p.age * 6, p.age * 8, 0);
       this.dummy.scale.setScalar(Math.max(0.05, p.size * t));
       this.dummy.updateMatrix();
@@ -926,10 +632,19 @@ export class ParticlePool {
       this.mesh.setColorAt(i, p.color);
     }
 
-    this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) {
-      this.mesh.instanceColor.needsUpdate = true;
+    if (dirty) {
+      this.mesh.instanceMatrix.needsUpdate = true;
+      if (this.mesh.instanceColor) {
+        this.mesh.instanceColor.needsUpdate = true;
+      }
     }
+  }
+
+  dispose(): void {
+    this.mesh.removeFromParent();
+    this.mesh.geometry.dispose();
+    (this.mesh.material as THREE.Material).dispose();
+    this.mesh.dispose();
   }
 }
 
@@ -959,6 +674,7 @@ export class SkidmarkPool {
     });
     this.mesh = new THREE.InstancedMesh(geo, mat, MAX_SKIDMARKS);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.frustumCulled = false;
     this.clear();
   }
 
@@ -978,6 +694,8 @@ export class SkidmarkPool {
 
   emitForCar(car: SimCarState): void {
     const s = this.scale;
+    const carElev = car as SimCarState & { airborne?: boolean };
+    if (carElev.airborne) return;
     if (!(car.drifting || car.spinoutSec > 0) || car.speed < 2.2) return;
     this.stampSkip++;
     if (this.stampSkip % 2 !== 0) return; // Stamp every 2nd physics tick (~30 Hz) for crisp continuous tracks
@@ -1016,5 +734,12 @@ export class SkidmarkPool {
 
     this.mesh.instanceMatrix.needsUpdate = true;
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+  }
+
+  dispose(): void {
+    this.mesh.removeFromParent();
+    this.mesh.geometry.dispose();
+    (this.mesh.material as THREE.Material).dispose();
+    this.mesh.dispose();
   }
 }
