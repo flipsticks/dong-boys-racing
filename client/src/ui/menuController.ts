@@ -8,6 +8,7 @@
 import {
   CAR_CATALOG,
   GAME_CONFIG,
+  TRACK_CATALOG,
   TUNING_PRESETS,
   getCarById,
   getCarColor,
@@ -133,6 +134,7 @@ function saveRecentHost(hostUrl: string): string[] {
 }
 
 function toPlayableTrackId(raw: string | undefined): PlayableTrackId {
+  if (raw === "wodonga-cbd-hd") return "wodonga-cbd-hd";
   return raw === "wodonga-cbd" ? "wodonga-cbd" : "belvoir";
 }
 
@@ -674,6 +676,7 @@ export class MenuController {
               <div class="vtb-track-switch" data-vtb="paddock-track-switch">
                 <button type="button" class="vtb-track-tab" data-track="belvoir">Belvoir Park</button>
                 <button type="button" class="vtb-track-tab" data-track="wodonga-cbd">Wodonga CBD</button>
+                <button type="button" class="vtb-track-tab" data-track="wodonga-cbd-hd">CBD 3D Tour</button>
               </div>
               <div class="vtb-mini-stepper" data-vtb="paddock-laps-wrap">
                 <span>LAPS</span>
@@ -993,6 +996,10 @@ export class MenuController {
         const trackId = toPlayableTrackId(btn.dataset.mapId);
         this.callbacks.onPlayClick();
         this.selectedTrackId = trackId;
+        const catalogEntry = TRACK_CATALOG.find((t) => t.id === trackId);
+        if (catalogEntry) {
+          this.selectedLaps = catalogEntry.defaultLaps;
+        }
         this.lastPreviewedTrackId = trackId;
         this.callbacks.onPreviewTrack(trackId);
         this.renderMapPickerDynamic();

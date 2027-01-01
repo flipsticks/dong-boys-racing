@@ -682,9 +682,15 @@
 
 .vtb-map-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px;
-  padding: 14px 16px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px 14px;
+}
+
+@media (max-width: 960px) {
+  .vtb-map-grid {
+    grid-template-columns: 1fr 1fr;
+  }
 }
 
 .vtb-map-card {
@@ -694,10 +700,10 @@
   border: 2.5px solid var(--asphalt-ink);
   border-radius: 13px;
   box-shadow: 0 4px 0 var(--asphalt-ink);
-  padding: 12px 14px;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 7px;
   cursor: pointer;
   color: var(--asphalt-ink);
   transition: transform 0.1s ease, box-shadow 0.1s ease, background-color 0.12s ease;
@@ -718,15 +724,15 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
 }
 
 .vtb-map-title {
   margin: 0;
   font-family: var(--vtb-font-display);
-  font-size: 22px;
+  font-size: 18px;
   font-weight: 900;
-  line-height: 1.05;
+  line-height: 1.08;
 }
 
 .vtb-map-sub {

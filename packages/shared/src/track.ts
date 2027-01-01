@@ -99,7 +99,7 @@ export interface TrackBounds {
   maxZ: number;
 }
 
-export type PlayableTrackId = "belvoir" | "wodonga-cbd";
+export type PlayableTrackId = "belvoir" | "wodonga-cbd" | "wodonga-cbd-hd";
 
 export interface TrackCatalogEntry {
   id: PlayableTrackId;
@@ -126,6 +126,14 @@ export const TRACK_CATALOG: readonly TrackCatalogEntry[] = [
     defaultLaps: 3,
     lengthMeters: 1120,
     surfaceSummary: "High-speed bitumen avenues, brick apexes & roundabout chicanes",
+  },
+  {
+    id: "wodonga-cbd-hd",
+    name: "Wodonga CBD — Full 3D Grand Tour",
+    locationLabel: "High St · Elgin · Hovell · South · Smythe · Watson · Lawrence, Wodonga VIC",
+    defaultLaps: 1,
+    lengthMeters: 3470,
+    surfaceSummary: "Full-fidelity 3D CBD avenues, 4 roundabouts, jumps & car-park cuts",
   },
 ] as const;
 

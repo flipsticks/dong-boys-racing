@@ -53,6 +53,7 @@ import {
 } from "../gameplay/view";
 import { createBelvoirPlayableWorld, type BelvoirPlayableWorld } from "./belvoirWorld";
 import { createWodongaCbdPlayableWorld } from "./wodongaCbdWorld";
+import { createWodongaCbdHdPlayableWorld } from "./wodongaCbdHdWorld";
 
 function buildModelById(carId: CarId, colorId?: CarColorId): CarRig {
   switch (carId) {
@@ -99,8 +100,20 @@ const WODONGA_CBD_SPOTS: readonly ExplorerSpot[] = [
   { label: "LAWRENCE STREET ROUNDABOUT", x: -42.0, z: 214.0, aimX: -42.0, aimZ: 260.0 },
 ];
 
+const WODONGA_CBD_HD_SPOTS: readonly ExplorerSpot[] = [
+  { label: "HIGH ST SHOPS & ZAMBRERO", x: 50.5, z: 113.2, aimX: 15.0, aimZ: 55.0 },
+  { label: "ELGIN BLVD & HENRI'S BAKERY", x: 95.0, z: -2.0, aimX: 185.0, aimZ: -4.0 },
+  { label: "CHURCH ST ROUNDABOUT & SOUTH ST", x: -161.7, z: -215.3, aimX: -250.0, aimZ: -180.0 },
+  { label: "SMYTHE ST & BORDERWELLN ROUNDABOUT", x: -415.0, z: 85.0, aimX: -393.5, aimZ: 135.0 },
+  { label: "ALDI ROUNDABOUT & WATSON ST", x: -573.4, z: 339.1, aimX: -520.0, aimZ: 460.0 },
+  { label: "LAWRENCE ST OVAL ROUNDABOUT", x: 255.0, z: 418.0, aimX: 255.0, aimZ: 360.0 },
+];
+
 function parseTrackParam(raw: string | null): PlayableTrackId {
   const lowered = (raw ?? "belvoir").toLowerCase();
+  if (lowered === "wodonga-cbd-hd" || lowered === "cbd-hd" || lowered === "cbd3d") {
+    return "wodonga-cbd-hd";
+  }
   return lowered === "wodonga-cbd" || lowered === "cbd" ? "wodonga-cbd" : "belvoir";
 }
 
@@ -293,8 +306,18 @@ function bootBelvoirGame(): void {
   let hasPodiumOrbitTarget = false;
 
   function applyTrackLighting(trackId: PlayableTrackId): void {
+    const isCbdHd = trackId === "wodonga-cbd-hd";
     const isCbd = trackId === "wodonga-cbd";
-    if (isCbd) {
+    if (isCbdHd) {
+      scene.background = new THREE.Color("#BFDDF5");
+      scene.fog = new THREE.Fog("#D2E5F3", 220, 620);
+      hemiLight.color.set("#F7FBFF");
+      hemiLight.groundColor.set("#94A3B4");
+      hemiLight.intensity = 1.28;
+      keyLight.color.set("#FFF7E4");
+      keyLight.intensity = 1.48;
+      camera.far = 780;
+    } else if (isCbd) {
       scene.background = new THREE.Color("#CBE4F6");
       scene.fog = new THREE.Fog("#D8E7F2", 180, 520);
       hemiLight.color.set("#F4F9FF");
@@ -317,14 +340,17 @@ function bootBelvoirGame(): void {
   }
 
   function getExplorerSpots(): readonly ExplorerSpot[] {
+    if (activeTrackId === "wodonga-cbd-hd") return WODONGA_CBD_HD_SPOTS;
     return activeTrackId === "wodonga-cbd" ? WODONGA_CBD_SPOTS : BELVOIR_SPOTS;
   }
 
   function getExplorerIdleLabel(): string {
+    if (activeTrackId === "wodonga-cbd-hd") return "🏙️ CBD 3D Spots";
     return activeTrackId === "wodonga-cbd" ? "🏛️ CBD Spots" : "🛝 Playground";
   }
 
   function getExplorerSpotPrefix(): string {
+    if (activeTrackId === "wodonga-cbd-hd") return "🏙️ 3D";
     return activeTrackId === "wodonga-cbd" ? "🏛️ CBD" : "🛝 Spot";
   }
 
@@ -344,7 +370,9 @@ function bootBelvoirGame(): void {
 
     activeTrackId = trackId;
     activeWorld =
-      trackId === "wodonga-cbd"
+      trackId === "wodonga-cbd-hd"
+        ? createWodongaCbdHdPlayableWorld()
+        : trackId === "wodonga-cbd"
         ? createWodongaCbdPlayableWorld()
         : createBelvoirPlayableWorld();
     scene.add(activeWorld.builtMap.root);
@@ -450,8 +478,7 @@ function bootBelvoirGame(): void {
   if (trackSelect) {
     trackSelect.value = activeTrackId;
     trackSelect.addEventListener("change", () => {
-      const nextTrack: PlayableTrackId =
-        trackSelect.value === "wodonga-cbd" ? "wodonga-cbd" : "belvoir";
+      const nextTrack: PlayableTrackId = parseTrackParam(trackSelect.value);
       if (activeSession instanceof SoloSession) {
         activeSession.updateHostSettings({ trackId: nextTrack });
         loadWorld(nextTrack);
@@ -459,7 +486,9 @@ function bootBelvoirGame(): void {
         syncCarRigs(activeSession.simulation.cars);
         chaseCam.reset(activeSession.simulation.player);
         hud?.showBanner(
-          nextTrack === "wodonga-cbd"
+          nextTrack === "wodonga-cbd-hd"
+            ? "WODONGA CBD FULL 3D GRAND TOUR • 3.47 KM · 8 STREETS!"
+            : nextTrack === "wodonga-cbd"
             ? "WODONGA CBD STREET CIRCUIT • HIGH ST → ELGIN → HOVELL"
             : "BELVOIR PARK RC • STAY INSIDE THE WITCH'S HATS!",
           "#F59E0B",
@@ -498,8 +527,7 @@ function bootBelvoirGame(): void {
     const isMultiplayer = session.mode === "host" || session.mode === "join";
 
     if (phase === "countdown" || phase === "racing") {
-      const targetTrack: PlayableTrackId =
-        session.lobby.trackId === "wodonga-cbd" ? "wodonga-cbd" : "belvoir";
+      const targetTrack: PlayableTrackId = parseTrackParam(session.lobby.trackId);
       if (activeTrackId !== targetTrack) {
         loadWorld(targetTrack);
       }
@@ -522,9 +550,13 @@ function bootBelvoirGame(): void {
       if (phase === "countdown" || session.mode === "explorer") {
         hud?.showBanner(
           session.mode === "explorer"
-            ? activeTrackId === "wodonga-cbd"
+            ? activeTrackId === "wodonga-cbd-hd"
+              ? "WODONGA CBD 3D FREE-ROAM • EXPLORE ALL ROADS & SHOPS!"
+              : activeTrackId === "wodonga-cbd"
               ? "WODONGA CBD FREE-ROAM • EXPLORE & TEST SHORTCUTS!"
               : "BELVOIR PARK EXPLORER • TEST RAMPS, SLIDES & LINES!"
+            : activeTrackId === "wodonga-cbd-hd"
+            ? "WODONGA CBD FULL 3D GRAND TOUR • 8 STREETS · 5 ROUNDABOUTS!"
             : activeTrackId === "wodonga-cbd"
             ? "WODONGA CBD STREET CIRCUIT • HIGH ST → ELGIN → HOVELL"
             : "BELVOIR PARK RC • STAY INSIDE THE WITCH'S HATS!",
@@ -581,8 +613,7 @@ function bootBelvoirGame(): void {
     sessionUnsubs.push(
       session.onLobbyChange((lobby) => {
         if (suppressTrackSync) return;
-        const lobbyTrack: PlayableTrackId =
-          lobby.trackId === "wodonga-cbd" ? "wodonga-cbd" : "belvoir";
+        const lobbyTrack: PlayableTrackId = parseTrackParam(lobby.trackId);
         if (activeTrackId !== lobbyTrack) {
           loadWorld(lobbyTrack);
         }
@@ -743,7 +774,13 @@ function bootBelvoirGame(): void {
     sim.aiEnabled = false;
     chaseCam.reset(p);
     hud?.showBanner(
-      `${activeTrackId === "wodonga-cbd" ? "CBD FREE-ROAM" : "PLAYGROUND FREE-ROAM"}: ${spot.label}`,
+      `${
+        activeTrackId === "wodonga-cbd-hd"
+          ? "CBD 3D FREE-ROAM"
+          : activeTrackId === "wodonga-cbd"
+          ? "CBD FREE-ROAM"
+          : "PLAYGROUND FREE-ROAM"
+      }: ${spot.label}`,
       "#34D399",
       2.4
     );
@@ -763,7 +800,9 @@ function bootBelvoirGame(): void {
       chaseCam.reset(activeSession.simulation.player);
       if (pgBtn) pgBtn.textContent = getExplorerIdleLabel();
       hud?.showBanner(
-        activeTrackId === "wodonga-cbd"
+        activeTrackId === "wodonga-cbd-hd"
+          ? "BACK TO WODONGA CBD 3D GRAND TOUR GRID"
+          : activeTrackId === "wodonga-cbd"
           ? "BACK TO WODONGA CBD RACE GRID"
           : "BACK TO BELVOIR PARK RACE GRID",
         "#F59E0B",
@@ -1079,7 +1118,20 @@ function bootBelvoirGame(): void {
       return;
     }
 
-    if (activeTrackId === "wodonga-cbd") {
+    if (activeTrackId === "wodonga-cbd-hd") {
+      // Sweeping aerial showcase over High St, Elgin Blvd, Zambrero & Junction Place
+      const angle = elapsedSec * 0.08 + 0.4;
+      const cx = 30;
+      const cz = 75;
+      const radius = 125;
+      camera.position.set(
+        cx + Math.cos(angle) * radius,
+        52 + Math.sin(elapsedSec * 0.2) * 6.0,
+        cz + Math.sin(angle) * radius
+      );
+      flyoverLookAt.set(20, 5.0, 55);
+      camera.lookAt(flyoverLookAt);
+    } else if (activeTrackId === "wodonga-cbd") {
       // Gentle aerial sweep over High St, Water Tower, The Cube & Hyphen
       const angle = elapsedSec * 0.09 + 0.6;
       const cx = -30;

@@ -5,11 +5,11 @@
 
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { buildBelvoirParkMap, buildWodongaCbdMap } from "./index";
+import { buildBelvoirParkMap, buildWodongaCbdHdMap, buildWodongaCbdMap } from "./index";
 import type { BuiltMap } from "./types";
 
 type CameraMode = "orbit" | "topdown" | "flyover" | "lap";
-type MapId = "wodonga-cbd" | "belvoir-park";
+type MapId = "wodonga-cbd" | "belvoir-park" | "wodonga-cbd-hd";
 
 interface ZonePreset {
   pos: [number, number, number];
@@ -18,6 +18,13 @@ interface ZonePreset {
 }
 
 const ZONE_PRESETS: Record<string, ZonePreset> = {
+  // Wodonga CBD Full 3D Grand Tour presets
+  hd_high_street: { pos: [78, 9, 158], target: [26, 4, 72], fov: 54 },
+  hd_elgin_east: { pos: [18, 12, 8], target: [148, 4, -5], fov: 54 },
+  hd_church_rab: { pos: [-122, 16, -214], target: [-186, 3, -210], fov: 54 },
+  hd_smythe_aldi: { pos: [-372, 22, 118], target: [-470, 4, 195], fov: 54 },
+  hd_lawrence_oval: { pos: [298, 28, 448], target: [228, 4, 378], fov: 54 },
+  hd_aerial: { pos: [-160, 420, 480], target: [-160, 0, 140], fov: 52 },
   // Wodonga CBD Circuit presets
   watertower: { pos: [-112, 34, 286], target: [-64, 6, 222] },
   high_south: { pos: [-96, 22, 165], target: [-74, 3, 75] },
@@ -272,7 +279,9 @@ function rebuildMap() {
     builtMap.dispose();
   }
   builtMap =
-    activeMap === "wodonga-cbd"
+    activeMap === "wodonga-cbd-hd"
+      ? buildWodongaCbdHdMap({ scale: { worldScale, trackWidthScale } })
+      : activeMap === "wodonga-cbd"
       ? buildWodongaCbdMap({ scale: { worldScale, trackWidthScale } })
       : buildBelvoirParkMap({ scale: { worldScale, trackWidthScale } });
   scene.add(builtMap.root);
@@ -286,7 +295,22 @@ function rebuildMap() {
     hemi.intensity = 1.3;
     sun.intensity = 1.45;
     renderer.toneMappingExposure = 1.12;
+    camera.far = 900;
+    camera.updateProjectionMatrix();
     updateShadowFrustum(-25, -4, 105);
+  } else if (activeMap === "wodonga-cbd-hd") {
+    scene.background = new THREE.Color("#BFDDF5");
+    fog.color.set("#D2E5F3");
+    fog.near = 340 * worldScale;
+    fog.far = 1150 * worldScale;
+    hemi.color.set("#F7FBFF");
+    hemi.groundColor.set("#94A3B4");
+    hemi.intensity = 1.28;
+    sun.intensity = 1.48;
+    renderer.toneMappingExposure = 1.08;
+    camera.far = 1600;
+    camera.updateProjectionMatrix();
+    updateShadowFrustum(-150, 140, 220);
   } else {
     scene.background = new THREE.Color("#D8E7B8");
     fog.color.set("#D8E5B8");
@@ -297,6 +321,8 @@ function rebuildMap() {
     hemi.intensity = 0.95;
     sun.intensity = 1.35;
     renderer.toneMappingExposure = 1.0;
+    camera.far = 900;
+    camera.updateProjectionMatrix();
     updateShadowFrustum(0, 0, 135);
   }
   buildDebugOverlays(builtMap);
@@ -351,7 +377,9 @@ function setCameraMode(mode: CameraMode) {
   if (mode === "topdown") {
     camera.fov = 52;
     camera.updateProjectionMatrix();
-    if (activeMap === "wodonga-cbd") {
+    if (activeMap === "wodonga-cbd-hd") {
+      setCameraPose(-180 * worldScale, 980 * worldScale, 200.5 * worldScale, -180 * worldScale, 0, 200 * worldScale);
+    } else if (activeMap === "wodonga-cbd") {
       setCameraPose(5 * worldScale, 460 * worldScale, 25.5 * worldScale, 5 * worldScale, 0, 25 * worldScale);
     } else {
       setCameraPose(-34 * worldScale, 175 * worldScale, 12.5 * worldScale, -34 * worldScale, 0, 12 * worldScale);
@@ -370,7 +398,23 @@ function setActiveMap(mapId: MapId) {
   const titleEl = document.getElementById("hudTitle");
   const subEl = document.getElementById("hudSub");
   const zonesEl = document.getElementById("zoneButtons");
-  if (mapId === "wodonga-cbd") {
+  if (mapId === "wodonga-cbd-hd") {
+    if (titleEl) titleEl.textContent = "Wodonga CBD — Full 3D";
+    if (subEl) subEl.textContent = "3.47 km Grand Tour · 8 Streets · 5 Roundabouts";
+    if (zonesEl) {
+      zonesEl.innerHTML = `
+        <button data-zone="hd_high_street" class="zone-featured">High St Shopfronts (Street)</button>
+        <button data-zone="hd_elgin_east">Elgin Blvd &amp; Henri's</button>
+        <button data-zone="hd_church_rab">Church St Roundabout</button>
+        <button data-zone="hd_smythe_aldi">Smythe St &amp; ALDI</button>
+        <button data-zone="hd_lawrence_oval">Lawrence Oval Roundabout</button>
+        <button data-zone="hd_aerial">Full City Aerial</button>
+      `;
+    }
+    camera.fov = 54;
+    camera.updateProjectionMatrix();
+    setCameraPose(78 * worldScale, 9 * worldScale, 158 * worldScale, 26 * worldScale, 4 * worldScale, 72 * worldScale);
+  } else if (mapId === "wodonga-cbd") {
     if (titleEl) titleEl.textContent = "Wodonga CBD Circuit";
     if (subEl) subEl.textContent = "High St · Elgin Blvd · Hovell St · Lawrence St Roundabout";
     if (zonesEl) {
@@ -572,9 +616,15 @@ window.__dbrMapViewer = {
   },
 };
 
-// Init (honors optional ?map=belvoir-park&zone=photo_vista&hide=1 query params!)
+// Init (honors optional ?map=belvoir-park|wodonga-cbd|wodonga-cbd-hd&zone=...&hide=1 query params!)
 const params = new URLSearchParams(window.location.search);
-const initialMap: MapId = params.get("map") === "belvoir-park" ? "belvoir-park" : "wodonga-cbd";
+const mapParam = params.get("map");
+const initialMap: MapId =
+  mapParam === "belvoir-park"
+    ? "belvoir-park"
+    : mapParam === "wodonga-cbd-hd"
+    ? "wodonga-cbd-hd"
+    : "wodonga-cbd";
 setActiveMap(initialMap);
 const initialZone = params.get("zone");
 if (initialZone && ZONE_PRESETS[initialZone]) {
@@ -599,10 +649,10 @@ function animate(now: number) {
 
   if (cameraMode === "flyover") {
     const ang = tSec * 0.14;
-    const rad = (activeMap === "wodonga-cbd" ? 260 : 118) * worldScale;
-    const cx = (activeMap === "wodonga-cbd" ? 0 : -14) * worldScale;
-    const cz = (activeMap === "wodonga-cbd" ? 20 : -4) * worldScale;
-    const h = (activeMap === "wodonga-cbd" ? 115 : 56) * worldScale;
+    const rad = (activeMap === "wodonga-cbd-hd" ? 360 : activeMap === "wodonga-cbd" ? 260 : 118) * worldScale;
+    const cx = (activeMap === "wodonga-cbd-hd" ? -160 : activeMap === "wodonga-cbd" ? 0 : -14) * worldScale;
+    const cz = (activeMap === "wodonga-cbd-hd" ? 160 : activeMap === "wodonga-cbd" ? 20 : -4) * worldScale;
+    const h = (activeMap === "wodonga-cbd-hd" ? 150 : activeMap === "wodonga-cbd" ? 115 : 56) * worldScale;
     camera.position.set(cx + Math.cos(ang) * rad, h, cz + Math.sin(ang) * rad);
     controls.target.set(cx, 4 * worldScale, cz);
     controls.update();

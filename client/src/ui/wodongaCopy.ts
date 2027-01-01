@@ -280,6 +280,32 @@ const WODONGA_CBD_MINIMAP_SVG = `<svg viewBox="0 0 200 132" fill="none" xmlns="h
   <path d="M 49 47 L 52 43 L 55 47" stroke="#D6382E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>`;
 
+/**
+ * Normalized SVG minimap for Wodonga CBD — Full 3D Grand Tour (3.47 km 8-street loop).
+ * Derived directly from client/src/map/wodongaCbdHd/extractedData.json.
+ */
+const WODONGA_CBD_HD_MINIMAP_SVG = `<svg viewBox="0 0 200 132" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <rect x="2" y="2" width="196" height="128" rx="10" fill="#E3EBF0" stroke="#1E242B" stroke-width="2"/>
+  <!-- Subtle full-CBD city block silhouettes -->
+  <rect x="52" y="18" width="84" height="36" rx="4" fill="#CFD9E1"/>
+  <rect x="66" y="64" width="66" height="38" rx="4" fill="#CFD9E1"/>
+  <!-- 3.47 km Grand Tour outer ink border -->
+  <path d="M 139.7 72.8 L 135.5 67.4 L 131.8 61.6 L 127.8 56.0 L 124.4 50.0 L 120.8 44.3 L 120.2 41.5 L 127.0 41.0 L 133.9 40.8 L 140.8 40.8 L 146.4 39.8 L 144.4 33.4 L 143.8 26.5 L 143.6 19.6 L 142.3 12.9 L 135.6 12.3 L 128.8 12.8 L 122.0 14.1 L 115.1 14.1 L 108.2 14.5 L 101.3 15.0 L 95.0 17.5 L 88.7 20.5 L 82.4 23.3 L 76.1 26.1 L 69.8 28.9 L 63.5 31.8 L 65.0 36.8 L 67.8 43.1 L 70.7 49.3 L 73.7 55.6 L 72.5 61.7 L 66.1 64.3 L 59.9 67.1 L 53.6 69.9 L 47.0 71.3 L 50.7 76.7 L 53.3 83.0 L 56.1 89.4 L 58.8 95.7 L 61.7 102.0 L 64.6 108.3 L 67.4 114.6 L 71.2 120.0 L 77.7 117.6 L 83.4 114.1 L 89.1 112.6 L 95.2 109.4 L 101.1 107.2 L 107.5 104.5 L 113.7 101.6 L 120.2 99.1 L 125.4 96.8 L 131.7 94.0 L 138.0 91.3 L 144.3 88.4 L 149.6 89.8 L 152.5 87.6 L 147.6 84.1 L 143.4 78.7 Z"
+        stroke="#1E242B" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
+  <!-- Grand Tour asphalt ribbon -->
+  <path d="M 139.7 72.8 L 135.5 67.4 L 131.8 61.6 L 127.8 56.0 L 124.4 50.0 L 120.8 44.3 L 120.2 41.5 L 127.0 41.0 L 133.9 40.8 L 140.8 40.8 L 146.4 39.8 L 144.4 33.4 L 143.8 26.5 L 143.6 19.6 L 142.3 12.9 L 135.6 12.3 L 128.8 12.8 L 122.0 14.1 L 115.1 14.1 L 108.2 14.5 L 101.3 15.0 L 95.0 17.5 L 88.7 20.5 L 82.4 23.3 L 76.1 26.1 L 69.8 28.9 L 63.5 31.8 L 65.0 36.8 L 67.8 43.1 L 70.7 49.3 L 73.7 55.6 L 72.5 61.7 L 66.1 64.3 L 59.9 67.1 L 53.6 69.9 L 47.0 71.3 L 50.7 76.7 L 53.3 83.0 L 56.1 89.4 L 58.8 95.7 L 61.7 102.0 L 64.6 108.3 L 67.4 114.6 L 71.2 120.0 L 77.7 117.6 L 83.4 114.1 L 89.1 112.6 L 95.2 109.4 L 101.1 107.2 L 107.5 104.5 L 113.7 101.6 L 120.2 99.1 L 125.4 96.8 L 131.7 94.0 L 138.0 91.3 L 144.3 88.4 L 149.6 89.8 L 152.5 87.6 L 147.6 84.1 L 143.4 78.7 Z"
+        stroke="#FAF7EE" stroke-width="5.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <!-- 5 Iconic Roundabouts -->
+  <circle cx="144.9" cy="39.9" r="5" fill="#E3EBF0" stroke="#1E242B" stroke-width="1.6"/>
+  <circle cx="100.3" cy="15.4" r="4.5" fill="#E3EBF0" stroke="#1E242B" stroke-width="1.6"/>
+  <circle cx="74.1" cy="58.5" r="4.8" fill="#E3EBF0" stroke="#1E242B" stroke-width="1.6"/>
+  <circle cx="47.4" cy="70.9" r="5" fill="#E3EBF0" stroke="#1E242B" stroke-width="1.6"/>
+  <circle cx="150.5" cy="88.4" r="5.5" fill="#E3EBF0" stroke="#1E242B" stroke-width="1.6"/>
+  <!-- Start / Finish on High St South heading NW -->
+  <rect x="134" y="69" width="12" height="7" rx="1.5" transform="rotate(-36 140 72.5)" fill="#F4C430" stroke="#1E242B" stroke-width="1.6"/>
+  <path d="M 134 65 L 127 56" stroke="#D6382E" stroke-width="2.4" stroke-linecap="round"/>
+</svg>`;
+
 export const WODONGA_MAP_CARDS: readonly WodongaMapCardData[] = [
   {
     id: "belvoir",
@@ -320,6 +346,26 @@ export const WODONGA_MAP_CARDS: readonly WodongaMapCardData[] = [
       { icon: "🏛️", label: "Cube Triple Split", kind: "shortcut" },
     ],
     minimapSvg: WODONGA_CBD_MINIMAP_SVG,
+  },
+  {
+    id: "wodonga-cbd-hd",
+    title: "Wodonga CBD — Full 3D Tour",
+    subtitle: "8 Streets · High St → South → ALDI → Lawrence",
+    routeCode: "3D GRAND TOUR",
+    lengthLabel: "3.47km",
+    difficultyLabel: "★★★ ENDURANCE",
+    flavourNote: "Full-fidelity 3D Wodonga CBD with real shopfronts, 5 roundabouts, 7 jumps & 13 turbo strips.",
+    surfaceMix: [
+      { label: "CBD Carriageways", pct: 84, color: "#303D4E" },
+      { label: "Car-Park Cuts", pct: 11, color: "#8B74B8" },
+      { label: "Brick & Kerbs", pct: 5, color: "#C26D47" },
+    ],
+    callouts: [
+      { icon: "🏙️", label: "Full 3D CBD", kind: "feature" },
+      { icon: "🔄", label: "5 Roundabouts", kind: "warning" },
+      { icon: "🚀", label: "7 Jumps & 13 Boosts", kind: "shortcut" },
+    ],
+    minimapSvg: WODONGA_CBD_HD_MINIMAP_SVG,
   },
 ] as const;
 
@@ -443,7 +489,7 @@ export function assignPostRaceSuperlatives(
     let preferred: string[];
     if (r.place === 1) {
       preferred =
-        trackId === "wodonga-cbd"
+        trackId === "wodonga-cbd" || trackId === "wodonga-cbd-hd"
           ? ["Palm Roundabout Legend", "Hume Freeway Flyer", "Cube Plaza Shortcut King"]
           : ["Hume Freeway Flyer", "Sumsion Duck Dodger", "Belvoir Sandpit Surfer"];
     } else if (r.tuningId === "speed") {
@@ -489,7 +535,12 @@ export function buildBorderMailHeadline(
   const carMeta = getWodongaCarMeta(winner.carId);
   const tuneMeta = getWodongaTuningMeta(winner.tuningId);
   const winnerName = winner.name.toUpperCase();
-  const venue = trackId === "wodonga-cbd" ? "HIGH ST & PALM ROUNDABOUT" : "BELVOIR PARK";
+  const venue =
+    trackId === "wodonga-cbd-hd"
+      ? "WODONGA CBD FULL 3D GRAND TOUR"
+      : trackId === "wodonga-cbd"
+      ? "HIGH ST & PALM ROUNDABOUT"
+      : "BELVOIR PARK";
 
   let gapClause = "in a dominant flag-to-flag clinic";
   if (runnerUp && winner.finishTimeMs !== null && runnerUp.finishTimeMs !== null) {

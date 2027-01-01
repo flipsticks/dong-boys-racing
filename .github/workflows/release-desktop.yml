@@ -220,7 +220,7 @@ jobs:
           NOTES=$(cat <<'EOF'
           ## Dong Boys Racing — Desktop Client + Built-In LAN Server
 
-          Includes **Solo Grand Prix**, **Park Explorer**, **Host LAN Race** (embedded authoritative server + Wi-Fi/QR invite), and **Join LAN Race** across **Belvoir Park Playground** and **Wodonga CBD Street Circuit**.
+          Includes **Solo Grand Prix**, **Park Explorer**, **Host LAN Race** (embedded authoritative server + Wi-Fi/QR invite), and **Join LAN Race** across **Belvoir Park Playground**, **Wodonga CBD Street Circuit**, and the new **Wodonga CBD — Full 3D Grand Tour**.
 
           ### Install Notes
           - **macOS (Apple Silicon `arm64` / Intel `x64`):** Open the `.dmg` (or unzip the `.zip`) and drag **Dong Boys Racing.app** to Applications. Because builds are unsigned, on first launch **Right-click → Open** (or run `xattr -cr "/Applications/Dong Boys Racing.app"`).

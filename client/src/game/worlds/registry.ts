@@ -7,6 +7,7 @@ import type { PlayableTrackId, ScaleOverrides } from "@dbr/shared";
 import type { ProvingGroundData } from "../../gameplay/sim/provingGround";
 import { createBelvoirWorldData } from "./belvoirWorldData";
 import { createWodongaCbdWorldData } from "./wodongaCbdWorldData";
+import { createWodongaCbdHdWorldData } from "./wodongaCbdHdWorldData";
 
 export interface PlayableWorldData {
   trackId: PlayableTrackId;
@@ -22,10 +23,13 @@ export function createPlayableWorldData(
   trackId: PlayableTrackId,
   scale?: Partial<ScaleOverrides>
 ): PlayableWorldData {
+  if (trackId === "wodonga-cbd-hd") {
+    return createWodongaCbdHdWorldData(scale);
+  }
   if (trackId === "wodonga-cbd") {
     return createWodongaCbdWorldData(scale);
   }
   return createBelvoirWorldData(scale);
 }
 
-export { createBelvoirWorldData, createWodongaCbdWorldData };
+export { createBelvoirWorldData, createWodongaCbdWorldData, createWodongaCbdHdWorldData };
